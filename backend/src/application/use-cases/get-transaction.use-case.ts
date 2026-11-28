@@ -38,7 +38,9 @@ export class GetTransactionUseCase {
       .toResult();
   }
 
-  private async find(id: string): Promise<Result<TransactionDetails, AppError>> {
+  private async find(
+    id: string,
+  ): Promise<Result<TransactionDetails, AppError>> {
     const [transaction, delivery] = await Promise.all([
       this.transactions.findById(id),
       this.deliveries.findByTransactionId(id),

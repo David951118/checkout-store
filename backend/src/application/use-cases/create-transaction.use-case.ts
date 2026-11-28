@@ -77,7 +77,11 @@ export class CreateTransactionUseCase {
           productId: product.id,
           quantity: command.quantity,
           currency: product.currency,
-          ...calculateAmounts(product.priceInCents, command.quantity, this.fees),
+          ...calculateAmounts(
+            product.priceInCents,
+            command.quantity,
+            this.fees,
+          ),
           status: TransactionStatus.PENDING,
           statusMessage: null,
           gatewayTransactionId: null,

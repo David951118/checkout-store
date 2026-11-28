@@ -28,7 +28,12 @@ import {
   ListProductsUseCase,
 } from './products.use-cases';
 
-const query: ProductQuery = { page: 1, limit: 10, sortBy: 'name', order: 'asc' };
+const query: ProductQuery = {
+  page: 1,
+  limit: 10,
+  sortBy: 'name',
+  order: 'asc',
+};
 
 describe('product use cases', () => {
   const store = new InMemoryStore();
@@ -330,6 +335,15 @@ describe('ProcessPaymentUseCase', () => {
         delivery: { status: 'BACKORDERED' },
       },
     });
+  });
+
+  it('refuses to settle an order that lost its delivery', async () => {
+    const { store, useCase } = setup();
+    store.deliveryRows.clear();
+
+    await expect(useCase.execute(command)).rejects.toThrow(
+      'Transaction transaction-1 has no order data',
+    );
   });
 
   it('never charges the same transaction twice', async () => {

@@ -1,9 +1,5 @@
 export type ErrorKind =
-  | 'VALIDATION'
-  | 'NOT_FOUND'
-  | 'CONFLICT'
-  | 'INSUFFICIENT_STOCK'
-  | 'GATEWAY';
+  'VALIDATION' | 'NOT_FOUND' | 'CONFLICT' | 'INSUFFICIENT_STOCK' | 'GATEWAY';
 
 export interface AppError {
   readonly kind: ErrorKind;

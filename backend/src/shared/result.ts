@@ -28,9 +28,8 @@ export class Railway<T, E> {
     step: (value: T) => MaybeAsync<Result<U, F>>,
   ): Railway<U, E | F> {
     return new Railway<U, E | F>(
-      this.track.then(
-        (result): MaybeAsync<Result<U, E | F>> =>
-          result.ok ? step(result.value) : result,
+      this.track.then((result): MaybeAsync<Result<U, E | F>> =>
+        result.ok ? step(result.value) : result,
       ),
     );
   }

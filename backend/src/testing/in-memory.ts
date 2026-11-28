@@ -30,8 +30,7 @@ export class InMemoryStore implements Repositories, UnitOfWork {
         buildPage(all, all.length, query.page, query.limit),
       );
     },
-    findById: (id: string) =>
-      Promise.resolve(this.productRows.get(id) ?? null),
+    findById: (id: string) => Promise.resolve(this.productRows.get(id) ?? null),
     listCategories: () =>
       Promise.resolve([
         ...new Set([...this.productRows.values()].map((p) => p.category)),
