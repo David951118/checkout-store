@@ -2,10 +2,12 @@ import { render } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { Provider } from 'react-redux'
 import { createAppStore } from '../store'
+import { initialCartState } from '../store/cartSlice'
 import { initialCatalogState } from '../store/catalogSlice'
 import { initialCheckoutState, type CheckoutState } from '../store/checkoutSlice'
 import type {
   Acceptance,
+  CartLine,
   Product,
   ProductCatalog,
   Quote,
@@ -21,23 +23,44 @@ export const aProduct = (overrides: Partial<Product> = {}): Product => ({
   priceInCents: 34_990_000,
   currency: 'COP',
   stock: 12,
-  imageUrl: '/images/products/headphones.svg',
+  imageUrl: 'https://images.unsplash.com/photo-headphones',
   ...overrides,
+})
+
+export const aMouse = (overrides: Partial<Product> = {}): Product =>
+  aProduct({
+    id: 'product-3',
+    name: 'Glide Gaming Mouse',
+    category: 'peripherals',
+    priceInCents: 9_990_000,
+    stock: 40,
+    ...overrides,
+  })
+
+export const aLine = (quantity = 2, product: Product = aProduct()): CartLine => ({
+  product,
+  quantity,
 })
 
 export const aCatalog = (overrides: Partial<ProductCatalog> = {}): ProductCatalog => ({
-  items: [aProduct(), aProduct({ id: 'product-2', name: 'Snap Instant Camera', stock: 0 })],
+  items: [aProduct(), aProduct({ id: 'product-2', name: 'Snap Instant Camera', stock: 0 }), aMouse()],
   page: 1,
-  limit: 6,
-  totalItems: 2,
+  limit: 8,
+  totalItems: 3,
   totalPages: 1,
-  categories: ['audio', 'home'],
+  categories: ['audio', 'peripherals'],
   ...overrides,
 })
 
-export const aQuote: Quote = {
+const anItem = {
   productId: 'product-1',
+  productName: 'Aura Wireless Headphones',
+  unitPriceInCents: 34_990_000,
   quantity: 2,
+}
+
+export const aQuote: Quote = {
+  items: [anItem],
   currency: 'COP',
   amountInCents: 69_980_000,
   baseFeeInCents: 250_000,
@@ -78,8 +101,7 @@ export const aTransaction = (overrides: Partial<Transaction> = {}): Transaction 
   reference: 'ORD-1-ABC',
   status: 'APPROVED',
   statusMessage: null,
-  productId: 'product-1',
-  quantity: 2,
+  items: [anItem],
   currency: 'COP',
   amountInCents: 69_980_000,
   baseFeeInCents: 250_000,
@@ -100,8 +122,8 @@ export const aTransaction = (overrides: Partial<Transaction> = {}): Transaction 
 export const atSummary = (overrides: Partial<CheckoutState> = {}): CheckoutState => ({
   ...initialCheckoutState,
   step: 'summary',
-  product: aProduct(),
-  quantity: 2,
+  lines: [aLine()],
+  source: 'product',
   customer: aCustomer,
   delivery: aDelivery,
   card: aCard,
@@ -110,13 +132,18 @@ export const atSummary = (overrides: Partial<CheckoutState> = {}): CheckoutState
   ...overrides,
 })
 
-export const createTestStore = (checkout: Partial<CheckoutState> = {}) =>
+export const createTestStore = (checkout: Partial<CheckoutState> = {}, cart: CartLine[] = []) =>
   createAppStore({
     catalog: initialCatalogState,
+    cart: { ...initialCartState, lines: cart },
     checkout: { ...initialCheckoutState, ...checkout },
   })
 
-export const renderWithStore = (ui: ReactElement, checkout: Partial<CheckoutState> = {}) => {
-  const store = createTestStore(checkout)
+export const renderWithStore = (
+  ui: ReactElement,
+  checkout: Partial<CheckoutState> = {},
+  cart: CartLine[] = [],
+) => {
+  const store = createTestStore(checkout, cart)
   return { store, ...render(<Provider store={store}>{ui}</Provider>) }
 }

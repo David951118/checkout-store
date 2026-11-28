@@ -1,11 +1,13 @@
 import { combineReducers, configureStore } from '@reduxjs/toolkit'
 import { useDispatch, useSelector } from 'react-redux'
+import { cartReducer } from './cartSlice'
 import { catalogReducer } from './catalogSlice'
 import { checkoutReducer } from './checkoutSlice'
 import { loadState, saveState, type RootSnapshot } from './persistence'
 
 const rootReducer = combineReducers({
   catalog: catalogReducer,
+  cart: cartReducer,
   checkout: checkoutReducer,
 })
 

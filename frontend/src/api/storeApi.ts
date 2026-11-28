@@ -1,5 +1,6 @@
 import { config } from '../runtime-config'
 import type {
+  CartLine,
   CatalogFilters,
   Customer,
   DeliveryAddress,
@@ -11,7 +12,7 @@ import type {
 } from '../types'
 import { requestJson } from './http'
 
-export const PAGE_SIZE = 6
+export const PAGE_SIZE = 8
 
 const url = (path: string) => `${config.apiUrl}${path}`
 
@@ -32,12 +33,18 @@ export const fetchProducts = (filters: CatalogFilters): Promise<ProductCatalog> 
 export const fetchProduct = (id: string): Promise<Product> =>
   requestJson(url(`/products/${id}`))
 
-export const fetchQuote = (productId: string, quantity: number): Promise<Quote> =>
-  requestJson(url(`/products/${productId}/quote?quantity=${quantity}`))
+/** Only ids and quantities travel to the API: prices are computed there. */
+const toItems = (lines: CartLine[]) =>
+  lines.map(({ product, quantity }) => ({ productId: product.id, quantity }))
+
+export const fetchQuote = (lines: CartLine[]): Promise<Quote> =>
+  requestJson(url('/quotes'), {
+    method: 'POST',
+    body: JSON.stringify({ items: toItems(lines) }),
+  })
 
 export interface NewOrder {
-  productId: string
-  quantity: number
+  lines: CartLine[]
   customer: Customer
   delivery: DeliveryAddress
 }
@@ -47,7 +54,8 @@ export const createTransaction = (order: NewOrder): Promise<Transaction> => {
   return requestJson(url('/transactions'), {
     method: 'POST',
     body: JSON.stringify({
-      ...order,
+      items: toItems(order.lines),
+      customer: order.customer,
       delivery: postalCode.trim() ? { ...address, postalCode } : address,
     }),
   })

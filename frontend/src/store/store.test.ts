@@ -6,6 +6,8 @@ import {
   aCatalog,
   aCustomer,
   aDelivery,
+  aLine,
+  aMouse,
   aProduct,
   aQuote,
   aTransaction,
@@ -14,6 +16,17 @@ import {
   createTestStore,
 } from '../test/fixtures'
 import { createPersistedStore } from './index'
+import {
+  MAX_LINES_PER_ORDER,
+  cartCleared,
+  cartClosed,
+  cartOpened,
+  countUnits,
+  productAdded,
+  productRemoved,
+  quantityChanged,
+  subtotalInCents,
+} from './cartSlice'
 import { filtersChanged, loadProducts, pageChanged } from './catalogSlice'
 import {
   checkoutClosed,
@@ -111,12 +124,12 @@ describe('checkout steps', () => {
   it('starts a checkout keeping the contact data of a previous purchase', () => {
     const store = createTestStore({ customer: aCustomer, delivery: aDelivery, card: aCard })
 
-    store.dispatch(checkoutStarted({ product: aProduct(), quantity: 2 }))
+    store.dispatch(checkoutStarted({ lines: [aLine()], source: 'cart' }))
 
     expect(store.getState().checkout).toMatchObject({
       step: 'details',
-      product: aProduct(),
-      quantity: 2,
+      lines: [aLine()],
+      source: 'cart',
       customer: aCustomer,
       card: null,
       transactionId: null,
@@ -126,12 +139,12 @@ describe('checkout steps', () => {
   it('tokenizes the card and prices the order', async () => {
     gateway.tokenizeCard.mockResolvedValue(aCard)
     api.fetchQuote.mockResolvedValue(aQuote)
-    const store = createTestStore({ step: 'details', product: aProduct(), quantity: 2 })
+    const store = createTestStore({ step: 'details', lines: [aLine()] })
 
     await store.dispatch(submitDetails(details))
 
     expect(gateway.tokenizeCard).toHaveBeenCalledWith(details.card, 1)
-    expect(api.fetchQuote).toHaveBeenCalledWith('product-1', 2)
+    expect(api.fetchQuote).toHaveBeenCalledWith([aLine()])
     expect(store.getState().checkout).toMatchObject({
       step: 'summary',
       card: aCard,
@@ -144,7 +157,7 @@ describe('checkout steps', () => {
   it('never puts the card number or the CVC in the state', async () => {
     gateway.tokenizeCard.mockResolvedValue(aCard)
     api.fetchQuote.mockResolvedValue(aQuote)
-    const store = createTestStore({ step: 'details', product: aProduct() })
+    const store = createTestStore({ step: 'details', lines: [aLine()] })
 
     await store.dispatch(submitDetails(details))
 
@@ -157,7 +170,7 @@ describe('checkout steps', () => {
   it('stays on the form when the card cannot be tokenized', async () => {
     gateway.tokenizeCard.mockRejectedValue(new ApiError(422, 'Card not allowed'))
     api.fetchQuote.mockResolvedValue(aQuote)
-    const store = createTestStore({ step: 'details', product: aProduct() })
+    const store = createTestStore({ step: 'details', lines: [aLine()] })
 
     await store.dispatch(submitDetails(details))
 
@@ -168,12 +181,12 @@ describe('checkout steps', () => {
     })
   })
 
-  it('requires a product to submit the details', async () => {
+  it('requires products to submit the details', async () => {
     const store = createTestStore({ step: 'details' })
 
     await store.dispatch(submitDetails(details))
 
-    expect(store.getState().checkout.error).toBe('There is no product selected')
+    expect(store.getState().checkout.error).toBe('There are no products to pay')
   })
 
   it('drops the card token when going back to edit', () => {
@@ -218,8 +231,7 @@ describe('pay', () => {
     await promise
 
     expect(api.createTransaction).toHaveBeenCalledWith({
-      productId: 'product-1',
-      quantity: 2,
+      lines: [aLine()],
       customer: aCustomer,
       delivery: aDelivery,
     })
@@ -346,12 +358,154 @@ describe('pay', () => {
     expect(store.getState().checkout).toMatchObject({ step: 'result', error: 'No connection' })
   })
 
-  it('requires a product to create the transaction', async () => {
-    const store = createTestStore(atSummary({ product: null }))
+  it('requires products to create the transaction', async () => {
+    const store = createTestStore(atSummary({ lines: [] }))
 
     await store.dispatch(pay())
 
-    expect(store.getState().checkout.error).toBe('There is no product selected')
+    expect(store.getState().checkout.error).toBe('There are no products to pay')
+  })
+
+  describe('and the cart', () => {
+    const cart = [aLine(), aLine(1, aMouse())]
+
+    it('empties the cart once the cart was paid', async () => {
+      api.createTransaction.mockResolvedValue(aTransaction({ status: 'PENDING' }))
+      api.payTransaction.mockResolvedValue(aTransaction())
+      const store = createTestStore(atSummary({ lines: cart, source: 'cart' }), cart)
+
+      await store.dispatch(pay())
+
+      expect(store.getState().cart.lines).toEqual([])
+    })
+
+    it('keeps the cart when the payment is not approved', async () => {
+      api.createTransaction.mockResolvedValue(aTransaction({ status: 'PENDING' }))
+      api.payTransaction.mockResolvedValue(aTransaction({ status: 'DECLINED' }))
+      const store = createTestStore(atSummary({ lines: cart, source: 'cart' }), cart)
+
+      await store.dispatch(pay())
+
+      expect(store.getState().cart.lines).toEqual(cart)
+    })
+
+    it('keeps the cart when a single product was bought directly', async () => {
+      api.createTransaction.mockResolvedValue(aTransaction({ status: 'PENDING' }))
+      api.payTransaction.mockResolvedValue(aTransaction())
+      const store = createTestStore(atSummary({ source: 'product' }), cart)
+
+      await store.dispatch(pay())
+
+      expect(store.getState().cart.lines).toEqual(cart)
+    })
+
+    it('empties the cart when the approval arrives after a refresh', async () => {
+      api.fetchTransaction.mockResolvedValue(aTransaction())
+      const store = createTestStore(
+        atSummary({
+          step: 'processing',
+          lines: cart,
+          source: 'cart',
+          card: null,
+          transactionId: 'transaction-1',
+        }),
+        cart,
+      )
+
+      await store.dispatch(pay())
+
+      expect(store.getState().cart.lines).toEqual([])
+    })
+  })
+})
+
+describe('cart', () => {
+  it('adds products and merges the units of the same product', () => {
+    const store = createTestStore()
+
+    store.dispatch(productAdded(aLine(2)))
+    store.dispatch(productAdded(aLine(1, aMouse())))
+    store.dispatch(productAdded(aLine(3)))
+
+    const { lines } = store.getState().cart
+    expect(lines).toEqual([aLine(5), aLine(1, aMouse())])
+    expect(countUnits(lines)).toBe(6)
+    expect(subtotalInCents(lines)).toBe(5 * 34_990_000 + 9_990_000)
+  })
+
+  it('never holds more units than the stock or the order limit', () => {
+    const store = createTestStore()
+
+    store.dispatch(productAdded(aLine(9)))
+    store.dispatch(productAdded(aLine(9)))
+    expect(store.getState().cart.lines[0].quantity).toBe(10)
+
+    const scarce = aMouse({ stock: 2 })
+    store.dispatch(productAdded(aLine(5, scarce)))
+    expect(store.getState().cart.lines[1].quantity).toBe(2)
+  })
+
+  it('refreshes the product data of a line when it is added again', () => {
+    const store = createTestStore({}, [aLine(1)])
+
+    store.dispatch(productAdded(aLine(1, aProduct({ stock: 3, priceInCents: 100 }))))
+
+    expect(store.getState().cart.lines[0]).toEqual(
+      aLine(2, aProduct({ stock: 3, priceInCents: 100 })),
+    )
+  })
+
+  it('ignores sold out products', () => {
+    const store = createTestStore()
+
+    store.dispatch(productAdded(aLine(1, aProduct({ stock: 0 }))))
+
+    expect(store.getState().cart.lines).toEqual([])
+  })
+
+  it('accepts as many different products as an order can hold', () => {
+    const store = createTestStore()
+
+    for (let index = 0; index <= MAX_LINES_PER_ORDER; index++) {
+      store.dispatch(productAdded(aLine(1, aProduct({ id: `product-${index}` }))))
+    }
+
+    expect(store.getState().cart.lines).toHaveLength(MAX_LINES_PER_ORDER)
+  })
+
+  it('changes the quantity of a line within its limits', () => {
+    const store = createTestStore({}, [aLine(2)])
+    const change = (quantity: number) =>
+      store.dispatch(quantityChanged({ productId: 'product-1', quantity }))
+
+    change(4)
+    expect(store.getState().cart.lines[0].quantity).toBe(4)
+    change(0)
+    expect(store.getState().cart.lines[0].quantity).toBe(1)
+    change(99)
+    expect(store.getState().cart.lines[0].quantity).toBe(10)
+
+    store.dispatch(quantityChanged({ productId: 'unknown', quantity: 3 }))
+    expect(store.getState().cart.lines).toHaveLength(1)
+  })
+
+  it('removes a line and clears the cart', () => {
+    const store = createTestStore({}, [aLine(), aLine(1, aMouse())])
+
+    store.dispatch(productRemoved('product-1'))
+    expect(store.getState().cart.lines).toEqual([aLine(1, aMouse())])
+
+    store.dispatch(cartCleared())
+    expect(store.getState().cart.lines).toEqual([])
+  })
+
+  it('opens and closes the drawer', () => {
+    const store = createTestStore()
+
+    store.dispatch(cartOpened())
+    expect(store.getState().cart.open).toBe(true)
+    store.dispatch(cartClosed())
+    expect(store.getState().cart.open).toBe(false)
   })
 })
 
@@ -366,6 +520,23 @@ describe('persistence', () => {
     expect(restored?.catalog.filters).toEqual(before.catalog.filters)
   })
 
+  it('restores the cart, closed, after a refresh', () => {
+    const store = createTestStore({}, [aLine(), aLine(1, aMouse())])
+    store.dispatch(cartOpened())
+
+    saveState(store.getState())
+
+    expect(loadState()?.cart).toEqual({ lines: [aLine(), aLine(1, aMouse())], open: false })
+  })
+
+  it('starts with an empty cart when the saved one is damaged', () => {
+    saveState(createTestStore().getState())
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as object
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, cart: 'broken' }))
+
+    expect(loadState()?.cart.lines).toEqual([])
+  })
+
   it('does not persist transient state', () => {
     saveState(createTestStore(atSummary({ status: 'loading', error: 'boom' })).getState())
 
@@ -378,13 +549,12 @@ describe('persistence', () => {
   it('mirrors every change of the store to localStorage', () => {
     const store = createPersistedStore()
 
-    store.dispatch(checkoutStarted({ product: aProduct(), quantity: 3 }))
+    store.dispatch(productAdded(aLine(1, aMouse())))
+    store.dispatch(checkoutStarted({ lines: [aLine(3)], source: 'product' }))
 
-    expect(createPersistedStore().getState().checkout).toMatchObject({
-      step: 'details',
-      quantity: 3,
-      product: aProduct(),
-    })
+    const restored = createPersistedStore().getState()
+    expect(restored.checkout).toMatchObject({ step: 'details', lines: [aLine(3)] })
+    expect(restored.cart.lines).toEqual([aLine(1, aMouse())])
   })
 
   it('starts clean when nothing was saved or the data is corrupt', () => {
@@ -401,7 +571,7 @@ describe('persistence', () => {
     ['a summary without the card token', atSummary({ card: null })],
     ['a result without the transaction', atSummary({ step: 'result' })],
     ['a payment with nothing to resume', atSummary({ step: 'processing', card: null })],
-    ['a form without a product', atSummary({ step: 'details', product: null })],
+    ['a form without products', atSummary({ step: 'details', lines: [] })],
   ])('falls back to the product page for %s', (_name, checkout) => {
     saveState(createTestStore(checkout).getState())
 
