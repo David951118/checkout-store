@@ -1,4 +1,4 @@
-import { aCard, aCustomer, aDelivery } from '../test/fixtures'
+import { aCard, aCustomer, aDelivery, anAcceptance } from '../test/fixtures'
 import { fetchAcceptance, tokenizeCard } from './gatewayApi'
 import { ApiError, requestJson } from './http'
 import {
@@ -141,10 +141,8 @@ describe('store API', () => {
   it('pays with the card token, never with card data', async () => {
     fetchMock.mockReturnValue(respond(200, {}))
 
-    await payTransaction('t1', aCard, {
-      acceptanceToken: 'acceptance-token',
-      personalDataAuthToken: 'personal-token',
-    })
+    // The whole acceptance object is passed in; only its tokens may be sent.
+    await payTransaction('t1', aCard, anAcceptance)
 
     expect(lastCall().url).toBe('https://api.test/api/transactions/t1/payment')
     expect(lastCall().body).toEqual({

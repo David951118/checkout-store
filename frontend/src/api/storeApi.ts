@@ -70,7 +70,9 @@ export const payTransaction = (
       cardBrand: card.brand,
       cardLastFour: card.lastFour,
       installments: card.installments,
-      ...tokens,
+      // Picked one by one: the API rejects any field it does not know.
+      acceptanceToken: tokens.acceptanceToken,
+      personalDataAuthToken: tokens.personalDataAuthToken,
     }),
   })
 
