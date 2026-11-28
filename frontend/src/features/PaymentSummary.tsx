@@ -1,5 +1,7 @@
 import { Backdrop } from '../components/Backdrop'
 import { CardBrandLogo } from '../components/CardBrandLogo'
+import { CheckoutSteps } from '../components/CheckoutSteps'
+import { OrderLines } from '../components/OrderLines'
 import { useAppDispatch, useAppSelector } from '../store'
 import { detailsReopened, pay } from '../store/checkoutSlice'
 import { formatMoney } from '../utils/money'
@@ -7,20 +9,27 @@ import { formatMoney } from '../utils/money'
 /** Screen 3: what will be charged, in a backdrop, with the payment button. */
 export function PaymentSummary() {
   const dispatch = useAppDispatch()
-  const { product, quantity, quote, card, delivery, error } = useAppSelector(
-    (state) => state.checkout,
-  )
-  if (!product || !quote) return null
+  const { quote, card, delivery, error } = useAppSelector((state) => state.checkout)
+  if (!quote) return null
 
   const money = (amount: number) => formatMoney(amount, quote.currency)
 
   return (
     <Backdrop title="Payment summary" onClose={() => dispatch(detailsReopened())}>
+      <CheckoutSteps current={2} />
+      <OrderLines
+        currency={quote.currency}
+        lines={quote.items.map((item) => ({
+          id: item.productId,
+          name: item.productName,
+          quantity: item.quantity,
+          totalInCents: item.unitPriceInCents * item.quantity,
+        }))}
+      />
+
       <dl className="summary">
         <div>
-          <dt>
-            {quantity} × {product.name}
-          </dt>
+          <dt>Products</dt>
           <dd>{money(quote.amountInCents)}</dd>
         </div>
         <div>

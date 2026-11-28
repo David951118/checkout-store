@@ -1,17 +1,20 @@
 import { useEffect, useId, type ReactNode } from 'react'
+import { Icon } from './Icon'
 
 interface BackdropProps {
   title: string
   children: ReactNode
   /** Omit it for a sheet the user is not allowed to dismiss. */
   onClose?: () => void
+  /** `drawer` docks the sheet to the right edge on large screens (the cart). */
+  variant?: 'sheet' | 'drawer'
 }
 
 /**
  * Material-style backdrop: a dimmed back layer with a front sheet that slides
  * up from the bottom on phones and is centered on larger screens.
  */
-export function Backdrop({ title, children, onClose }: BackdropProps) {
+export function Backdrop({ title, children, onClose, variant = 'sheet' }: BackdropProps) {
   const titleId = useId()
 
   useEffect(() => {
@@ -29,7 +32,7 @@ export function Backdrop({ title, children, onClose }: BackdropProps) {
   }, [onClose])
 
   return (
-    <div className="backdrop" data-testid="backdrop" onClick={onClose}>
+    <div className={`backdrop backdrop--${variant}`} data-testid="backdrop" onClick={onClose}>
       <section
         className="sheet"
         role="dialog"
@@ -41,7 +44,7 @@ export function Backdrop({ title, children, onClose }: BackdropProps) {
           <h2 id={titleId}>{title}</h2>
           {onClose && (
             <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
-              ×
+              <Icon name="close" />
             </button>
           )}
         </header>
