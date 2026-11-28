@@ -557,6 +557,24 @@ describe('persistence', () => {
     expect(restored.cart.lines).toEqual([aLine(1, aMouse())])
   })
 
+  it.each(['beforeunload', 'pagehide'])(
+    'does not save what happens while the page is leaving (%s)',
+    (event) => {
+      const store = createPersistedStore()
+      store.dispatch(checkoutStarted({ lines: [aLine()], source: 'product' }))
+
+      // A refresh aborts the requests in flight; their failures arrive now.
+      window.dispatchEvent(new Event(event))
+      store.dispatch(checkoutClosed())
+      expect(createPersistedStore().getState().checkout.step).toBe('details')
+
+      // The page came back from the back/forward cache: saving resumes.
+      window.dispatchEvent(new Event('pageshow'))
+      store.dispatch(checkoutClosed())
+      expect(createPersistedStore().getState().checkout.step).toBe('browsing')
+    },
+  )
+
   it('starts clean when nothing was saved or the data is corrupt', () => {
     expect(loadState()).toBeUndefined()
 

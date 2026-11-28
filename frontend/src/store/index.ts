@@ -18,7 +18,18 @@ export const createAppStore = (preloadedState?: RootSnapshot) =>
 /** Store of the running app: restored from, and mirrored to, localStorage. */
 export const createPersistedStore = (storage: Storage = localStorage) => {
   const store = createAppStore(loadState(storage))
-  store.subscribe(() => saveState(store.getState(), storage))
+
+  // A refresh cuts the requests in flight, and they fail while the page is
+  // going away. Those failures must not be saved: what was on screen before
+  // leaving (for example a payment in progress) is what has to be resumed.
+  let leaving = false
+  window.addEventListener('beforeunload', () => (leaving = true))
+  window.addEventListener('pagehide', () => (leaving = true))
+  window.addEventListener('pageshow', () => (leaving = false))
+
+  store.subscribe(() => {
+    if (!leaving) saveState(store.getState(), storage)
+  })
   return store
 }
 
