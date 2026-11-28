@@ -12,7 +12,7 @@ Single-product checkout flow paid by credit card through an external payment gat
 ## Local development
 
 ```bash
-docker compose up -d          # PostgreSQL on localhost:5432
+docker compose up -d          # PostgreSQL on localhost:5433
 cd backend && cp .env.example .env && npm install && npm run start:dev
 cd frontend && cp .env.example .env && npm install && npm run dev
 ```
