@@ -43,8 +43,7 @@ export class TransactionsController {
   @ApiConflictResponse({ description: 'Not enough stock' })
   async create(@Body() body: CreateTransactionDto): Promise<TransactionDto> {
     const result = await this.createTransaction.execute({
-      productId: body.productId,
-      quantity: body.quantity,
+      items: body.items,
       customer: body.customer,
       delivery: {
         ...body.delivery,

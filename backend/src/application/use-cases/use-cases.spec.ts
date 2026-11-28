@@ -5,6 +5,7 @@ import {
   aCustomer,
   aDelivery,
   aProduct,
+  anItem,
   fees,
   payment,
   storeWithOrder,
@@ -34,6 +35,19 @@ const query: ProductQuery = {
   sortBy: 'name',
   order: 'asc',
 };
+
+const mouse = aProduct({
+  id: 'product-2',
+  name: 'Gaming Mouse',
+  priceInCents: 500_000,
+  stock: 4,
+});
+const mouseItem = anItem({
+  productId: 'product-2',
+  productName: 'Gaming Mouse',
+  unitPriceInCents: 500_000,
+  quantity: 3,
+});
 
 describe('product use cases', () => {
   const store = new InMemoryStore();
@@ -69,15 +83,13 @@ describe('product use cases', () => {
   });
 
   it('quotes an order with its fees', async () => {
-    const result = await new GetQuoteUseCase(store.products, fees).execute(
-      'product-1',
-      2,
-    );
+    const result = await new GetQuoteUseCase(store.products, fees).execute([
+      { productId: 'product-1', quantity: 2 },
+    ]);
 
     expect(result).toEqual(
       ok({
-        productId: 'product-1',
-        quantity: 2,
+        items: [anItem()],
         currency: 'COP',
         amountInCents: 20_000_000,
         baseFeeInCents: 250_000,
@@ -88,22 +100,76 @@ describe('product use cases', () => {
   });
 
   it('does not quote more units than the stock', async () => {
-    const result = await new GetQuoteUseCase(store.products, fees).execute(
-      'product-1',
-      6,
-    );
+    const result = await new GetQuoteUseCase(store.products, fees).execute([
+      { productId: 'product-1', quantity: 6 },
+    ]);
 
     expect(result).toMatchObject({
       ok: false,
       error: { kind: 'INSUFFICIENT_STOCK' },
     });
   });
+
+  it('quotes a cart with several products and a single set of fees', async () => {
+    const cart = new InMemoryStore();
+    cart.productRows.set('product-1', aProduct());
+    cart.productRows.set('product-2', mouse);
+
+    const result = await new GetQuoteUseCase(cart.products, fees).execute([
+      { productId: 'product-1', quantity: 2 },
+      { productId: 'product-2', quantity: 3 },
+    ]);
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        items: [anItem(), mouseItem],
+        amountInCents: 21_500_000,
+        totalInCents: 22_550_000,
+      },
+    });
+  });
+
+  it.each([
+    ['an empty cart', [], 'VALIDATION'],
+    [
+      'a repeated product',
+      [
+        { productId: 'product-1', quantity: 1 },
+        { productId: 'product-1', quantity: 1 },
+      ],
+      'VALIDATION',
+    ],
+    [
+      'an unknown product',
+      [{ productId: 'missing', quantity: 1 }],
+      'NOT_FOUND',
+    ],
+  ])('does not quote %s', async (_name, items, kind) => {
+    const result = await new GetQuoteUseCase(store.products, fees).execute(
+      items,
+    );
+
+    expect(result).toMatchObject({ ok: false, error: { kind } });
+  });
+
+  it('does not mix currencies in one order', async () => {
+    const cart = new InMemoryStore();
+    cart.productRows.set('product-1', aProduct());
+    cart.productRows.set('product-2', { ...mouse, currency: 'USD' });
+
+    const result = await new GetQuoteUseCase(cart.products, fees).execute([
+      { productId: 'product-1', quantity: 1 },
+      { productId: 'product-2', quantity: 1 },
+    ]);
+
+    expect(result).toMatchObject({ ok: false, error: { kind: 'VALIDATION' } });
+  });
 });
 
 describe('CreateTransactionUseCase', () => {
   const command = {
-    productId: 'product-1',
-    quantity: 2,
+    items: [{ productId: 'product-1', quantity: 2 }],
     customer: {
       fullName: ' Ada Lovelace ',
       email: 'Ada@Example.com',
@@ -135,7 +201,7 @@ describe('CreateTransactionUseCase', () => {
     const { transaction, delivery } = result.value;
     expect(transaction).toMatchObject({
       status: 'PENDING',
-      quantity: 2,
+      items: [anItem()],
       amountInCents: 20_000_000,
       totalInCents: 21_050_000,
       gatewayTransactionId: null,
@@ -177,7 +243,10 @@ describe('CreateTransactionUseCase', () => {
   it('fails when the product does not exist', async () => {
     const { store, useCase } = setup();
 
-    const result = await useCase.execute({ ...command, productId: 'missing' });
+    const result = await useCase.execute({
+      ...command,
+      items: [{ productId: 'missing', quantity: 1 }],
+    });
 
     expect(result).toMatchObject({ ok: false, error: { kind: 'NOT_FOUND' } });
     expect(store.transactionRows.size).toBe(0);
@@ -186,7 +255,49 @@ describe('CreateTransactionUseCase', () => {
   it('fails when there is not enough stock', async () => {
     const { store, useCase } = setup();
 
-    const result = await useCase.execute({ ...command, quantity: 6 });
+    const result = await useCase.execute({
+      ...command,
+      items: [{ productId: 'product-1', quantity: 6 }],
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { kind: 'INSUFFICIENT_STOCK' },
+    });
+    expect(store.transactionRows.size).toBe(0);
+  });
+
+  it('registers a cart with several products as one transaction', async () => {
+    const { store, useCase } = setup();
+    store.productRows.set('product-2', mouse);
+
+    const result = await useCase.execute({
+      ...command,
+      items: [...command.items, { productId: 'product-2', quantity: 3 }],
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        transaction: {
+          items: [anItem(), mouseItem],
+          amountInCents: 21_500_000,
+          totalInCents: 22_550_000,
+        },
+      },
+    });
+    expect(store.transactionRows.size).toBe(1);
+    expect(store.deliveryRows.size).toBe(1);
+  });
+
+  it('registers nothing when one product of the cart has no stock', async () => {
+    const { store, useCase } = setup();
+    store.productRows.set('product-2', { ...mouse, stock: 0 });
+
+    const result = await useCase.execute({
+      ...command,
+      items: [...command.items, { productId: 'product-2', quantity: 1 }],
+    });
 
     expect(result).toMatchObject({
       ok: false,
@@ -334,6 +445,73 @@ describe('ProcessPaymentUseCase', () => {
         transaction: { status: 'APPROVED' },
         delivery: { status: 'BACKORDERED' },
       },
+    });
+  });
+
+  describe('with several products in the order', () => {
+    const cartOrder = () => {
+      const store = storeWithOrder({ items: [anItem(), mouseItem] });
+      store.productRows.set('product-2', mouse);
+      return store;
+    };
+
+    it('takes the units of every product from stock', async () => {
+      const { store, useCase } = setup(cartOrder());
+
+      const result = await useCase.execute(command);
+
+      expect(result).toMatchObject({
+        ok: true,
+        value: { delivery: { status: 'ASSIGNED' } },
+      });
+      expect(store.productRows.get('product-1')?.stock).toBe(3);
+      expect(store.productRows.get('product-2')?.stock).toBe(1);
+    });
+
+    it('does not charge when one of the products ran out', async () => {
+      const store = cartOrder();
+      store.productRows.set('product-2', { ...mouse, stock: 2 });
+      const { gateway, useCase } = setup(store);
+
+      const result = await useCase.execute(command);
+
+      expect(result).toMatchObject({
+        ok: false,
+        error: { kind: 'INSUFFICIENT_STOCK' },
+      });
+      expect(gateway.charge).not.toHaveBeenCalled();
+      expect(store.productRows.get('product-1')?.stock).toBe(5);
+    });
+
+    it('backorders the delivery when a product runs out while paying', async () => {
+      const { store, gateway, useCase } = setup(cartOrder());
+      gateway.charge.mockImplementation(() => {
+        store.productRows.set('product-2', { ...mouse, stock: 0 });
+        return Promise.resolve(ok(payment('APPROVED')));
+      });
+
+      const result = await useCase.execute(command);
+
+      expect(result).toMatchObject({
+        ok: true,
+        value: {
+          transaction: { status: 'APPROVED' },
+          delivery: { status: 'BACKORDERED' },
+        },
+      });
+      // The units that were available are still reserved for the order.
+      expect(store.productRows.get('product-1')?.stock).toBe(3);
+      expect(store.productRows.get('product-2')?.stock).toBe(0);
+    });
+
+    it('keeps every stock untouched when the card is declined', async () => {
+      const { store, gateway, useCase } = setup(cartOrder());
+      gateway.chargeResult = ok(payment('DECLINED'));
+
+      await useCase.execute(command);
+
+      expect(store.productRows.get('product-1')?.stock).toBe(5);
+      expect(store.productRows.get('product-2')?.stock).toBe(4);
     });
   });
 

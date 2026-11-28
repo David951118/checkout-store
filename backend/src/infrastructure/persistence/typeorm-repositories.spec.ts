@@ -4,12 +4,14 @@ import {
   aDelivery,
   aProduct,
   aTransaction,
+  anItem,
 } from '../../testing/in-memory';
 import {
   CustomerEntity,
   DeliveryEntity,
   ProductEntity,
   TransactionEntity,
+  TransactionItemEntity,
   bigintToNumber,
 } from './orm-entities';
 import {
@@ -23,6 +25,10 @@ import {
 
 const createBuilder = () => {
   const builder = {
+    insert: jest.fn(),
+    into: jest.fn(),
+    values: jest.fn(),
+    orIgnore: jest.fn(),
     andWhere: jest.fn(),
     orderBy: jest.fn(),
     addOrderBy: jest.fn(),
@@ -37,7 +43,7 @@ const createBuilder = () => {
     getRawMany: jest.fn(),
     execute: jest.fn(),
   };
-  for (const method of Object.values(builder).slice(0, 10)) {
+  for (const method of Object.values(builder).slice(0, 14)) {
     method.mockReturnValue(builder);
   }
   return builder;
@@ -49,6 +55,7 @@ const createManager = () => {
     createQueryBuilder: jest.fn(() => builder),
     findOneBy: jest.fn(),
     findOne: jest.fn(),
+    find: jest.fn(),
     save: jest.fn((_entity: unknown, value: unknown) => Promise.resolve(value)),
     update: jest.fn(),
   };
@@ -192,11 +199,18 @@ describe('TypeOrmCustomerRepository', () => {
 });
 
 describe('TypeOrmTransactionRepository', () => {
-  it('finds a transaction with and without a row lock', async () => {
+  const { items, ...row } = aTransaction();
+  const lines = items.map((item) => ({
+    ...item,
+    transactionId: 'transaction-1',
+  }));
+
+  it('finds a transaction with its items, with and without a row lock', async () => {
     const { manager, asManager } = createManager();
     const repository = new TypeOrmTransactionRepository(asManager);
-    manager.findOneBy.mockResolvedValue(aTransaction());
-    manager.findOne.mockResolvedValue(aTransaction());
+    manager.findOneBy.mockResolvedValue(row);
+    manager.findOne.mockResolvedValue(row);
+    manager.find.mockResolvedValue(lines);
 
     expect(await repository.findById('transaction-1')).toEqual(aTransaction());
     expect(await repository.findByIdForUpdate('transaction-1')).toEqual(
@@ -207,10 +221,25 @@ describe('TypeOrmTransactionRepository', () => {
       where: { id: 'transaction-1' },
       lock: { mode: 'pessimistic_write' },
     });
+    expect(manager.find).toHaveBeenCalledWith(TransactionItemEntity, {
+      where: { transactionId: 'transaction-1' },
+      order: { productName: 'ASC' },
+    });
+  });
+
+  it('returns null, without looking for items, when it does not exist', async () => {
+    const { manager, asManager } = createManager();
+    const repository = new TypeOrmTransactionRepository(asManager);
+    manager.findOneBy.mockResolvedValue(null);
+    manager.findOne.mockResolvedValue(null);
+
+    expect(await repository.findById('missing')).toBeNull();
+    expect(await repository.findByIdForUpdate('missing')).toBeNull();
+    expect(manager.find).not.toHaveBeenCalled();
   });
 
   it('refreshes updatedAt when saving', async () => {
-    const { asManager } = createManager();
+    const { manager, asManager } = createManager();
 
     const saved = await new TypeOrmTransactionRepository(asManager).save(
       aTransaction(),
@@ -219,6 +248,20 @@ describe('TypeOrmTransactionRepository', () => {
     expect(saved.updatedAt.getTime()).toBeGreaterThan(
       aTransaction().updatedAt.getTime(),
     );
+    expect(saved.items).toEqual([anItem()]);
+    const [, savedRow] = manager.save.mock.calls[0];
+    expect(savedRow).not.toHaveProperty('items');
+  });
+
+  it('writes the items of an order once and never overwrites them', async () => {
+    const { builder, asManager } = createManager();
+
+    await new TypeOrmTransactionRepository(asManager).save(aTransaction());
+
+    expect(builder.into).toHaveBeenCalledWith(TransactionItemEntity);
+    expect(builder.values).toHaveBeenCalledWith(lines);
+    expect(builder.orIgnore).toHaveBeenCalled();
+    expect(builder.execute).toHaveBeenCalled();
   });
 
   it('claims a pending transaction only once', async () => {

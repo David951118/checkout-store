@@ -104,13 +104,17 @@ export class ProcessPaymentUseCase {
   private async ensureStockIsStillAvailable(
     order: PayableOrder,
   ): Promise<Result<PayableOrder, AppError>> {
-    const { productId, quantity } = order.transaction;
-    const product = await this.products.findById(productId);
-    if (!product) {
-      return err(appError('NOT_FOUND', `Product ${productId} not found`));
+    for (const { productId, quantity } of order.transaction.items) {
+      const product = await this.products.findById(productId);
+      if (!product) {
+        return err(appError('NOT_FOUND', `Product ${productId} not found`));
+      }
+      const stock = ensureStock(product, quantity);
+      if (!stock.ok) {
+        return stock;
+      }
     }
-    const stock = ensureStock(product, quantity);
-    return stock.ok ? ok(order) : stock;
+    return ok(order);
   }
 
   private async claim(

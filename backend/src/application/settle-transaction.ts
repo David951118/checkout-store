@@ -1,4 +1,5 @@
 import { DeliveryStatus } from '../domain/delivery';
+import { OrderItem } from '../domain/order';
 import {
   TransactionDetails,
   TransactionStatus,
@@ -7,10 +8,14 @@ import {
 import { GatewayPayment } from './ports/payment-gateway';
 import { UnitOfWork } from './ports/repositories';
 
+const sortByProduct = (items: OrderItem[]): OrderItem[] =>
+  [...items].sort((a, b) => a.productId.localeCompare(b.productId));
+
 /**
  * Applies the gateway result to an order in one atomic step:
  * updates the transaction, assigns (or cancels) the delivery and takes the
- * units from stock. Safe to call more than once: a transaction that already
+ * units of every item from stock. If a product ran out in the meantime, the
+ * rest is still taken and the delivery waits for restock (BACKORDERED). Safe to call more than once: a transaction that already
  * reached a final status is returned untouched.
  */
 export const settleTransaction = (
@@ -40,13 +45,18 @@ export const settleTransaction = (
 
     let deliveryStatus: DeliveryStatus = DeliveryStatus.CANCELLED;
     if (payment.status === TransactionStatus.APPROVED) {
-      const taken = await products.decreaseStock(
-        transaction.productId,
-        transaction.quantity,
-      );
-      deliveryStatus = taken
-        ? DeliveryStatus.ASSIGNED
-        : DeliveryStatus.BACKORDERED;
+      deliveryStatus = DeliveryStatus.ASSIGNED;
+      // Always in the same order, so two orders sharing products cannot
+      // lock each other while taking their units.
+      for (const item of sortByProduct(transaction.items)) {
+        const taken = await products.decreaseStock(
+          item.productId,
+          item.quantity,
+        );
+        if (!taken) {
+          deliveryStatus = DeliveryStatus.BACKORDERED;
+        }
+      }
     }
 
     return {

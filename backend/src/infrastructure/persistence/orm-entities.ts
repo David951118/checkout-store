@@ -36,8 +36,6 @@ export class TransactionEntity {
   @PrimaryColumn('uuid') id!: string;
   @Column() reference!: string;
   @Column({ name: 'customer_id', type: 'uuid' }) customerId!: string;
-  @Column({ name: 'product_id', type: 'uuid' }) productId!: string;
-  @Column('int') quantity!: number;
   @Column() currency!: string;
   @money('amount_in_cents') amountInCents!: number;
   @money('base_fee_in_cents') baseFeeInCents!: number;
@@ -58,6 +56,16 @@ export class TransactionEntity {
   @Column({ name: 'updated_at', type: 'timestamptz' }) updatedAt!: Date;
 }
 
+@Entity('transaction_items')
+export class TransactionItemEntity {
+  @PrimaryColumn({ name: 'transaction_id', type: 'uuid' })
+  transactionId!: string;
+  @PrimaryColumn({ name: 'product_id', type: 'uuid' }) productId!: string;
+  @Column({ name: 'product_name' }) productName!: string;
+  @money('unit_price_in_cents') unitPriceInCents!: number;
+  @Column('int') quantity!: number;
+}
+
 @Entity('deliveries')
 export class DeliveryEntity {
   @PrimaryColumn('uuid') id!: string;
@@ -75,5 +83,6 @@ export const ORM_ENTITIES = [
   ProductEntity,
   CustomerEntity,
   TransactionEntity,
+  TransactionItemEntity,
   DeliveryEntity,
 ];

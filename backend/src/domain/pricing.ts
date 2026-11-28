@@ -10,13 +10,20 @@ export interface OrderAmounts {
   totalInCents: number;
 }
 
+export interface PricedLine {
+  unitPriceInCents: number;
+  quantity: number;
+}
+
 /** Amounts are always computed server side; the client never sends prices. */
 export const calculateAmounts = (
-  unitPriceInCents: number,
-  quantity: number,
+  lines: PricedLine[],
   fees: CheckoutFees,
 ): OrderAmounts => {
-  const amountInCents = unitPriceInCents * quantity;
+  const amountInCents = lines.reduce(
+    (sum, line) => sum + line.unitPriceInCents * line.quantity,
+    0,
+  );
   return {
     amountInCents,
     baseFeeInCents: fees.baseFeeInCents,
