@@ -28,9 +28,22 @@ export interface CatalogFilters {
   sort: SortOption
 }
 
-export interface Quote {
-  productId: string
+/** A product and how many units of it: a line of the cart. */
+export interface CartLine {
+  product: Product
   quantity: number
+}
+
+/** A priced line of an order, as the API returns it. */
+export interface OrderItem {
+  productId: string
+  productName: string
+  unitPriceInCents: number
+  quantity: number
+}
+
+export interface Quote {
+  items: OrderItem[]
   currency: string
   amountInCents: number
   baseFeeInCents: number
@@ -65,8 +78,7 @@ export interface Transaction {
   reference: string
   status: TransactionStatus
   statusMessage: string | null
-  productId: string
-  quantity: number
+  items: OrderItem[]
   currency: string
   amountInCents: number
   baseFeeInCents: number

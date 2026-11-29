@@ -1,4 +1,4 @@
-import { aCard, aCustomer, aDelivery, anAcceptance } from '../test/fixtures'
+import { aCard, aCustomer, aDelivery, aLine, aMouse, anAcceptance } from '../test/fixtures'
 import { fetchAcceptance, tokenizeCard } from './gatewayApi'
 import { ApiError, requestJson } from './http'
 import {
@@ -98,7 +98,7 @@ describe('store API', () => {
     await fetchProducts(filters)
 
     expect(lastCall().url).toBe(
-      'https://api.test/api/products?page=2&limit=6&sortBy=price&order=desc',
+      'https://api.test/api/products?page=2&limit=8&sortBy=price&order=desc',
     )
   })
 
@@ -113,26 +113,44 @@ describe('store API', () => {
     expect(params.get('inStock')).toBe('true')
   })
 
-  it('reads a product, a quote and a transaction', async () => {
+  const lines = [aLine(2), aLine(1, aMouse())]
+  const items = [
+    { productId: 'product-1', quantity: 2 },
+    { productId: 'product-3', quantity: 1 },
+  ]
+
+  it('prices a cart sending only ids and quantities, never prices', async () => {
+    fetchMock.mockReturnValue(respond(200, {}))
+
+    await fetchQuote(lines)
+
+    expect(lastCall().url).toBe('https://api.test/api/quotes')
+    expect(lastCall().init.method).toBe('POST')
+    expect(lastCall().body).toEqual({ items })
+  })
+
+  it('reads a product and a transaction', async () => {
     fetchMock.mockReturnValue(respond(200, {}))
 
     await fetchProduct('p1')
     expect(lastCall().url).toBe('https://api.test/api/products/p1')
-    await fetchQuote('p1', 3)
-    expect(lastCall().url).toBe('https://api.test/api/products/p1/quote?quantity=3')
     await fetchTransaction('t1')
     expect(lastCall().url).toBe('https://api.test/api/transactions/t1')
   })
 
   it('creates a transaction without an empty postal code', async () => {
     fetchMock.mockReturnValue(respond(201, {}))
-    const order = { productId: 'p1', quantity: 2, customer: aCustomer, delivery: aDelivery }
+    const order = { lines, customer: aCustomer, delivery: aDelivery }
 
     await createTransaction(order)
 
     const { address, city, region } = aDelivery
     expect(lastCall().init.method).toBe('POST')
-    expect(lastCall().body).toEqual({ ...order, delivery: { address, city, region } })
+    expect(lastCall().body).toEqual({
+      items,
+      customer: aCustomer,
+      delivery: { address, city, region },
+    })
 
     await createTransaction({ ...order, delivery: { ...aDelivery, postalCode: '110111' } })
     expect(lastCall().body.delivery.postalCode).toBe('110111')

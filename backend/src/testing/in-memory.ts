@@ -10,6 +10,7 @@ import {
 import { Customer } from '../domain/customer';
 import { Delivery } from '../domain/delivery';
 import { AppError } from '../domain/errors';
+import { OrderItem } from '../domain/order';
 import { Page, ProductQuery, buildPage } from '../domain/pagination';
 import { CheckoutFees } from '../domain/pricing';
 import { Product } from '../domain/product';
@@ -151,14 +152,23 @@ export const aCustomer = (overrides: Partial<Customer> = {}): Customer => ({
   ...overrides,
 });
 
+export function anItem(overrides: Partial<OrderItem> = {}): OrderItem {
+  return {
+    productId: 'product-1',
+    productName: 'Wireless Headphones',
+    unitPriceInCents: 10_000_000,
+    quantity: 2,
+    ...overrides,
+  };
+}
+
 export const aTransaction = (
   overrides: Partial<Transaction> = {},
 ): Transaction => ({
   id: 'transaction-1',
   reference: 'ORD-1',
   customerId: 'customer-1',
-  productId: 'product-1',
-  quantity: 2,
+  items: [anItem()],
   currency: 'COP',
   amountInCents: 20_000_000,
   baseFeeInCents: 250_000,

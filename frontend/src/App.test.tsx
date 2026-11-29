@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Provider } from 'react-redux'
 import { App } from './App'
@@ -7,11 +7,14 @@ import { ApiError } from './api/http'
 import * as storeApi from './api/storeApi'
 import { Backdrop } from './components/Backdrop'
 import { CardBrandLogo } from './components/CardBrandLogo'
+import { ProductImage } from './components/ProductImage'
 import { createPersistedStore } from './store'
 import { polling } from './store/checkoutSlice'
 import {
   aCard,
   aCatalog,
+  aLine,
+  aMouse,
   aProduct,
   aQuote,
   aTransaction,
@@ -33,6 +36,9 @@ beforeEach(() => {
   api.fetchProducts.mockResolvedValue(aCatalog())
   gateway.fetchAcceptance.mockResolvedValue(anAcceptance)
 })
+
+const orderLines = (dialog: HTMLElement) =>
+  within(dialog).getByRole('list', { name: 'Products in this order' })
 
 const fillForm = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.type(screen.getByLabelText('Card number'), '4242424242424242')
@@ -72,16 +78,32 @@ describe('product page', () => {
     renderWithStore(<App />)
 
     expect(await screen.findByText('Only 2 left')).toBeInTheDocument()
-    const add = screen.getByRole('button', { name: 'Add one unit' })
-    const remove = screen.getByRole('button', { name: 'Remove one unit' })
+    const card = within(screen.getByRole('article'))
+    const add = card.getByRole('button', { name: 'Add one unit' })
+    const remove = card.getByRole('button', { name: 'Remove one unit' })
     expect(remove).toBeDisabled()
 
     await user.click(add)
     expect(add).toBeDisabled()
-    expect(screen.getByRole('status')).toHaveTextContent('2')
+    expect(card.getByRole('status')).toHaveTextContent('2')
 
     await user.click(remove)
-    expect(screen.getByRole('status')).toHaveTextContent('1')
+    expect(card.getByRole('status')).toHaveTextContent('1')
+  })
+
+  it('opens with the store banner and how many products there are', async () => {
+    renderWithStore(<App />)
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Gear up. Jack in.')
+    expect(screen.getByRole('link', { name: 'Shop the gear' })).toHaveAttribute('href', '#catalog')
+    expect(await screen.findByText('3 products')).toBeInTheDocument()
+  })
+
+  it('counts a single product in singular', async () => {
+    api.fetchProducts.mockResolvedValue(aCatalog({ items: [aProduct()], totalItems: 1 }))
+    renderWithStore(<App />)
+
+    expect(await screen.findByText('1 product')).toBeInTheDocument()
   })
 
   it('filters, sorts and paginates through the API', async () => {
@@ -90,7 +112,10 @@ describe('product page', () => {
     const { store } = renderWithStore(<App />)
     await screen.findByText('Aura Wireless Headphones')
 
-    await user.selectOptions(screen.getByLabelText('Category'), 'audio')
+    const categories = within(screen.getByRole('group', { name: 'Category' }))
+    expect(categories.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(categories.getByRole('button', { name: 'audio' }))
+    expect(categories.getByRole('button', { name: 'audio' })).toHaveAttribute('aria-pressed', 'true')
     await user.selectOptions(screen.getByLabelText('Sort by'), 'price-desc')
     await user.click(screen.getByLabelText('In stock only'))
     await user.type(screen.getByLabelText('Search products'), 'head')
@@ -147,7 +172,7 @@ describe('checkout flow', () => {
 
     // 2. Credit card and delivery info
     const form = await screen.findByRole('dialog', { name: 'Payment and delivery' })
-    expect(within(form).getByText('2 × Aura Wireless Headphones')).toBeInTheDocument()
+    expect(orderLines(form)).toHaveTextContent('2 × Aura Wireless Headphones')
     await fillForm(user)
     expect(screen.getByLabelText('Card number')).toHaveValue('4242 4242 4242 4242')
     expect(screen.getByLabelText('Expiry (MM/YY)')).toHaveValue('08/40')
@@ -156,7 +181,8 @@ describe('checkout flow', () => {
 
     // 3. Summary
     const summary = await screen.findByRole('dialog', { name: 'Payment summary' })
-    expect(within(summary).getByText(/699\.800/)).toBeInTheDocument()
+    expect(orderLines(summary)).toHaveTextContent(/2 × Aura Wireless Headphones.*699\.800/)
+    expect(within(summary).getByText('Products').nextSibling).toHaveTextContent(/699\.800/)
     expect(within(summary).getByText('Base fee').nextSibling).toHaveTextContent(/2\.500/)
     expect(within(summary).getByText('Delivery fee').nextSibling).toHaveTextContent(/8\.000/)
     expect(within(summary).getByText('Total').nextSibling).toHaveTextContent(/710\.300/)
@@ -167,6 +193,10 @@ describe('checkout flow', () => {
     const result = await screen.findByRole('dialog', { name: 'Payment approved' })
     expect(within(result).getByText('ORD-1-ABC')).toBeInTheDocument()
     expect(within(result).getByText('VISA ending in 4242')).toBeInTheDocument()
+    expect(orderLines(result)).toHaveTextContent('2 × Aura Wireless Headphones')
+    expect(api.createTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ lines: [aLine(2)] }),
+    )
     expect(gateway.tokenizeCard).toHaveBeenCalledWith(
       { number: '4242 4242 4242 4242', holder: 'Ada Lovelace', expiry: '08/40', cvc: '123' },
       1,
@@ -183,7 +213,7 @@ describe('checkout flow', () => {
 
   it('validates the form before leaving the screen', async () => {
     const user = userEvent.setup()
-    renderWithStore(<App />, { step: 'details', product: aProduct(), quantity: 1 })
+    renderWithStore(<App />, { step: 'details', lines: [aLine(1)] })
 
     await user.type(screen.getByLabelText('Card number'), '5555555555554444')
     expect(screen.getByRole('img', { name: 'Mastercard' })).toBeInTheDocument()
@@ -201,7 +231,7 @@ describe('checkout flow', () => {
   })
 
   it('links the terms that the customer accepts', async () => {
-    renderWithStore(<App />, { step: 'details', product: aProduct() })
+    renderWithStore(<App />, { step: 'details', lines: [aLine(1)] })
 
     const terms = await screen.findByRole('link', { name: 'terms and conditions' })
     await waitFor(() => expect(terms).toHaveAttribute('href', anAcceptance.termsUrl))
@@ -212,7 +242,7 @@ describe('checkout flow', () => {
     const user = userEvent.setup()
     gateway.tokenizeCard.mockRejectedValue(new ApiError(422, 'Card not allowed'))
     api.fetchQuote.mockResolvedValue(aQuote)
-    renderWithStore(<App />, { step: 'details', product: aProduct() })
+    renderWithStore(<App />, { step: 'details', lines: [aLine(1)] })
 
     await fillForm(user)
     await user.click(screen.getByRole('button', { name: 'Continue to summary' }))
@@ -223,7 +253,7 @@ describe('checkout flow', () => {
 
   it('closes the form with the close button', async () => {
     const user = userEvent.setup()
-    const { store } = renderWithStore(<App />, { step: 'details', product: aProduct() })
+    const { store } = renderWithStore(<App />, { step: 'details', lines: [aLine(1)] })
 
     await user.click(screen.getByRole('button', { name: 'Close' }))
 
@@ -354,7 +384,218 @@ describe('resilience to a page refresh', () => {
     )
 
     const form = await screen.findByRole('dialog', { name: 'Payment and delivery' })
-    expect(within(form).getByText('1 × Aura Wireless Headphones')).toBeInTheDocument()
+    expect(orderLines(form)).toHaveTextContent('1 × Aura Wireless Headphones')
+  })
+
+  it('keeps the cart after a refresh', async () => {
+    const user = userEvent.setup()
+    const first = render(
+      <Provider store={createPersistedStore()}>
+        <App />
+      </Provider>,
+    )
+    await screen.findByText('Aura Wireless Headphones')
+    await user.click(screen.getByRole('button', { name: 'Add Aura Wireless Headphones to cart' }))
+    first.unmount()
+
+    render(
+      <Provider store={createPersistedStore()}>
+        <App />
+      </Provider>,
+    )
+
+    expect(screen.getByRole('button', { name: 'Open cart, 1 item' })).toBeInTheDocument()
+  })
+})
+
+describe('cart', () => {
+  it('adds products from the catalog and counts the units', async () => {
+    const user = userEvent.setup()
+    const { store } = renderWithStore(<App />)
+    const card = within((await screen.findByText('Aura Wireless Headphones')).closest('article')!)
+
+    expect(screen.getByRole('button', { name: 'Open cart, 0 items' })).toBeInTheDocument()
+    await user.click(card.getByRole('button', { name: 'Add one unit' }))
+    await user.click(card.getByRole('button', { name: /Add Aura .* to cart/ }))
+    await user.click(screen.getByRole('button', { name: 'Add Glide Gaming Mouse to cart' }))
+
+    expect(screen.getByRole('button', { name: 'Open cart, 3 items' })).toHaveTextContent('3')
+    expect(screen.getByText('1 × Glide Gaming Mouse added to your cart')).toBeInTheDocument()
+    expect(store.getState().cart.lines).toEqual([aLine(2), aLine(1, aMouse())])
+  })
+
+  it('lets the customer change quantities and remove products', async () => {
+    const user = userEvent.setup()
+    renderWithStore(<App />, {}, [aLine(1), aLine(1, aMouse())])
+
+    await user.click(screen.getByRole('button', { name: 'Open cart, 2 items' }))
+    const cart = within(await screen.findByRole('dialog', { name: 'Your cart' }))
+    expect(cart.getByText('Subtotal').nextSibling).toHaveTextContent(/449\.800/)
+
+    const headphones = within(cart.getByRole('group', { name: /Quantity of Aura/ }))
+    await user.click(headphones.getByRole('button', { name: 'Add one unit' }))
+    expect(headphones.getByRole('status')).toHaveTextContent('2')
+    expect(cart.getByText('Subtotal').nextSibling).toHaveTextContent(/799\.700/)
+
+    await user.click(cart.getByRole('button', { name: 'Remove Glide Gaming Mouse from cart' }))
+    expect(cart.queryByText('Glide Gaming Mouse')).not.toBeInTheDocument()
+    expect(cart.getByText('Subtotal').nextSibling).toHaveTextContent(/699\.800/)
+
+    await user.click(cart.getByRole('button', { name: /Remove Aura .* from cart/ }))
+    expect(cart.getByText('Your cart is empty.')).toBeInTheDocument()
+
+    await user.click(cart.getByRole('button', { name: 'Browse the gear' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('closes with the keep shopping button', async () => {
+    const user = userEvent.setup()
+    const { store } = renderWithStore(<App />, {}, [aLine(1)])
+
+    await user.click(screen.getByRole('button', { name: 'Open cart, 1 item' }))
+    await user.click(await screen.findByRole('button', { name: 'Keep shopping' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(store.getState().cart.lines).toEqual([aLine(1)])
+  })
+
+  it('pays every product of the cart in one purchase and empties it', async () => {
+    const user = userEvent.setup()
+    const lines = [aLine(2), aLine(1, aMouse())]
+    const items = [
+      ...aQuote.items,
+      {
+        productId: 'product-3',
+        productName: 'Glide Gaming Mouse',
+        unitPriceInCents: 9_990_000,
+        quantity: 1,
+      },
+    ]
+    gateway.tokenizeCard.mockResolvedValue(aCard)
+    api.fetchQuote.mockResolvedValue({ ...aQuote, items, amountInCents: 79_970_000 })
+    api.createTransaction.mockResolvedValue(aTransaction({ status: 'PENDING' }))
+    api.payTransaction.mockResolvedValue(aTransaction({ items }))
+    const { store } = renderWithStore(<App />, {}, lines)
+
+    await user.click(screen.getByRole('button', { name: 'Open cart, 3 items' }))
+    const cart = await screen.findByRole('dialog', { name: 'Your cart' })
+    await user.click(within(cart).getByRole('button', { name: 'Pay with credit card' }))
+
+    const form = await screen.findByRole('dialog', { name: 'Payment and delivery' })
+    expect(orderLines(form)).toHaveTextContent('2 × Aura Wireless Headphones')
+    expect(orderLines(form)).toHaveTextContent('1 × Glide Gaming Mouse')
+    await fillForm(user)
+    await user.click(screen.getByRole('button', { name: 'Continue to summary' }))
+
+    const summary = await screen.findByRole('dialog', { name: 'Payment summary' })
+    expect(api.fetchQuote).toHaveBeenCalledWith(lines)
+    expect(within(orderLines(summary)).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(summary).getByText('Products').nextSibling).toHaveTextContent(/799\.700/)
+    await user.click(within(summary).getByRole('button', { name: /^Pay / }))
+
+    const result = await screen.findByRole('dialog', { name: 'Payment approved' })
+    expect(orderLines(result)).toHaveTextContent('1 × Glide Gaming Mouse')
+    expect(api.createTransaction).toHaveBeenCalledWith(expect.objectContaining({ lines }))
+    expect(store.getState().cart.lines).toEqual([])
+
+    await user.click(within(result).getByRole('button', { name: 'Back to store' }))
+    expect(screen.getByRole('button', { name: 'Open cart, 0 items' })).toBeInTheDocument()
+  })
+})
+
+describe('product detail', () => {
+  const openDetail = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(
+      await screen.findByRole('button', { name: 'View details of Aura Wireless Headphones' }),
+    )
+    return within(await screen.findByRole('dialog', { name: 'Aura Wireless Headphones' }))
+  }
+
+  it('shows the description, the price and the units available', async () => {
+    const user = userEvent.setup()
+    renderWithStore(<App />)
+
+    const detail = await openDetail(user)
+
+    expect(detail.getByText('Noise cancelling headphones')).toBeInTheDocument()
+    expect(detail.getByText(/349\.900/)).toBeInTheDocument()
+    expect(detail.getByText('12 in stock')).toBeInTheDocument()
+
+    await user.click(detail.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('adds the chosen quantity to the cart', async () => {
+    const user = userEvent.setup()
+    const { store } = renderWithStore(<App />)
+
+    const detail = await openDetail(user)
+    await user.click(detail.getByRole('button', { name: 'Add one unit' }))
+    await user.click(detail.getByRole('button', { name: 'Add to cart' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(store.getState().cart.lines).toEqual([aLine(2)])
+  })
+
+  it('starts the payment of that product without touching the cart', async () => {
+    const user = userEvent.setup()
+    const { store } = renderWithStore(<App />, {}, [aLine(1, aMouse())])
+
+    const detail = await openDetail(user)
+    await user.click(detail.getByRole('button', { name: 'Pay with credit card' }))
+
+    const form = await screen.findByRole('dialog', { name: 'Payment and delivery' })
+    expect(orderLines(form)).toHaveTextContent('1 × Aura Wireless Headphones')
+    expect(store.getState().checkout.source).toBe('product')
+    expect(store.getState().cart.lines).toEqual([aLine(1, aMouse())])
+  })
+
+  it('does not sell a sold out product', async () => {
+    const user = userEvent.setup()
+    renderWithStore(<App />)
+
+    await user.click(
+      await screen.findByRole('button', { name: 'View details of Snap Instant Camera' }),
+    )
+    const detail = within(await screen.findByRole('dialog', { name: 'Snap Instant Camera' }))
+
+    expect(detail.getByRole('button', { name: 'Pay with credit card' })).toBeDisabled()
+    expect(detail.getByRole('button', { name: 'Add to cart' })).toBeDisabled()
+  })
+})
+
+describe('ProductImage', () => {
+  it('asks the photo host for the sizes each screen needs', () => {
+    const { container } = render(
+      <ProductImage url="https://images.unsplash.com/photo-1" width={480} sizes="50vw" />,
+    )
+    const image = container.querySelector('img')!
+
+    expect(image).toHaveAttribute('src', expect.stringContaining('photo-1?auto=format'))
+    expect(image).toHaveAttribute('srcset', expect.stringContaining('w=960&h=720&q=70 960w'))
+    expect(image).toHaveAttribute('loading', 'lazy')
+    expect(image).toHaveAttribute('alt', '')
+  })
+
+  it('falls back to a placeholder when the photo cannot be loaded', () => {
+    const { container } = render(
+      <ProductImage url="https://images.unsplash.com/photo-gone" width={480} sizes="50vw" eager />,
+    )
+    const image = container.querySelector('img')!
+    expect(image).toHaveAttribute('loading', 'eager')
+
+    fireEvent.error(image)
+
+    expect(image).toHaveAttribute('src', '/images/placeholder.svg')
+    expect(image).not.toHaveAttribute('srcset')
+  })
+
+  it('uses other image urls as they are', () => {
+    const { container } = render(<ProductImage url="/local.png" width={480} sizes="50vw" />)
+    const image = container.querySelector('img')!
+
+    expect(image).toHaveAttribute('src', '/local.png')
+    expect(image).not.toHaveAttribute('srcset')
   })
 })
 
@@ -368,6 +609,7 @@ describe('Backdrop', () => {
       </Backdrop>,
     )
 
+    expect(screen.getByTestId('backdrop')).toHaveClass('backdrop--sheet')
     expect(document.body).toHaveClass('no-scroll')
     await user.click(screen.getByText('Content'))
     expect(onClose).not.toHaveBeenCalled()

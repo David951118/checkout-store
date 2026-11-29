@@ -1,28 +1,35 @@
+import { initialCartState, type CartState } from './cartSlice'
 import { initialCatalogState, type CatalogState } from './catalogSlice'
 import { initialCheckoutState, type CheckoutState } from './checkoutSlice'
 
-export const STORAGE_KEY = 'checkout-store:v1'
+export const STORAGE_KEY = 'checkout-store:v2'
 
 export interface RootSnapshot {
   catalog: CatalogState
+  cart: CartState
   checkout: CheckoutState
 }
 
 interface PersistedState {
   filters: CatalogState['filters']
+  cart: CartState['lines']
   checkout: Omit<CheckoutState, 'acceptance' | 'status' | 'error'>
 }
 
 const STEPS = ['browsing', 'details', 'summary', 'processing', 'result']
 
 /**
- * Saves what is needed to resume the purchase after a refresh. Raw card data
+ * Saves the cart and what is needed to resume the purchase after a refresh. Raw card data
  * is never part of the Redux state, so it can never end up here: only the
  * single-use card token, the brand and the last four digits are kept.
  */
 export const saveState = (state: RootSnapshot, storage: Storage = localStorage): void => {
   const { acceptance: _acceptance, status: _status, error: _error, ...checkout } = state.checkout
-  const persisted: PersistedState = { filters: state.catalog.filters, checkout }
+  const persisted: PersistedState = {
+    filters: state.catalog.filters,
+    cart: state.cart.lines,
+    checkout,
+  }
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(persisted))
   } catch {
@@ -40,7 +47,8 @@ export const loadState = (storage: Storage = localStorage): RootSnapshot | undef
 
     const resumable =
       checkout.step === 'browsing' ||
-      (checkout.product !== null &&
+      (Array.isArray(checkout.lines) &&
+        checkout.lines.length > 0 &&
         // The summary needs the token and the price to be shown again.
         (checkout.step !== 'summary' || (checkout.card !== null && checkout.quote !== null)) &&
         (checkout.step !== 'processing' || checkout.transactionId !== null || checkout.card !== null) &&
@@ -51,6 +59,7 @@ export const loadState = (storage: Storage = localStorage): RootSnapshot | undef
         ...initialCatalogState,
         filters: { ...initialCatalogState.filters, ...persisted.filters },
       },
+      cart: { ...initialCartState, lines: Array.isArray(persisted.cart) ? persisted.cart : [] },
       checkout: resumable
         ? { ...initialCheckoutState, ...checkout }
         : {

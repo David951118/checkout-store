@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Backdrop } from '../components/Backdrop'
 import { CardBrandLogo } from '../components/CardBrandLogo'
+import { CheckoutSteps } from '../components/CheckoutSteps'
+import { Icon } from '../components/Icon'
+import { OrderLines } from '../components/OrderLines'
 import { TextField } from '../components/TextField'
 import { useAppDispatch, useAppSelector } from '../store'
 import { checkoutClosed, loadAcceptance, submitDetails } from '../store/checkoutSlice'
@@ -15,7 +18,7 @@ const EMPTY_CARD: CardInput = { number: '', holder: '', expiry: '', cvc: '' }
 export function CheckoutForm() {
   const dispatch = useAppDispatch()
   const checkout = useAppSelector((state) => state.checkout)
-  const { product, quantity, acceptance, status, error } = checkout
+  const { lines, acceptance, status, error } = checkout
 
   // Card data stays in this component: it is never written to Redux or storage.
   const [card, setCard] = useState<CardInput>(EMPTY_CARD)
@@ -44,9 +47,14 @@ export function CheckoutForm() {
   return (
     <Backdrop title="Payment and delivery" onClose={() => dispatch(checkoutClosed())}>
       <form className="form" noValidate onSubmit={handleSubmit}>
-        <p className="form__order">
-          {quantity} × {product?.name}
-        </p>
+        <CheckoutSteps current={1} />
+        <OrderLines
+          lines={lines.map(({ product, quantity }) => ({
+            id: product.id,
+            name: product.name,
+            quantity,
+          }))}
+        />
 
         <fieldset>
           <legend>Credit card</legend>
@@ -207,7 +215,8 @@ export function CheckoutForm() {
           </p>
         )}
 
-        <p className="form__hint">
+        <p className="form__hint form__hint--secure">
+          <Icon name="shield" size={18} />
           Your card is sent encrypted to the payment gateway. We never store it.
         </p>
         <button type="submit" className="button button--primary button--block" disabled={submitting}>

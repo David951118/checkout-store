@@ -22,13 +22,17 @@ import {
   aDelivery,
   aProduct,
   aTransaction,
+  anItem,
 } from '../../testing/in-memory';
 import {
   CustomersController,
   DeliveriesController,
   HealthController,
 } from './controllers/customers-deliveries.controller';
-import { ProductsController } from './controllers/products.controller';
+import {
+  ProductsController,
+  QuotesController,
+} from './controllers/products.controller';
 import { TransactionsController } from './controllers/transactions.controller';
 import { setupApp } from './setup-app';
 
@@ -47,9 +51,10 @@ const useCases = {
   updateAddress: { execute: jest.fn() },
 };
 
+const OTHER_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+
 const validOrder = {
-  productId: ID,
-  quantity: 2,
+  items: [{ productId: ID, quantity: 2 }],
   customer: {
     fullName: 'Ada Lovelace',
     email: 'ada@example.com',
@@ -77,6 +82,7 @@ describe('HTTP API', () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [
         ProductsController,
+        QuotesController,
         TransactionsController,
         CustomersController,
         DeliveriesController,
@@ -142,6 +148,7 @@ describe('HTTP API', () => {
       expect(Object.keys((response.body as { paths: object }).paths)).toEqual(
         expect.arrayContaining([
           '/api/products',
+          '/api/quotes',
           '/api/transactions',
           '/api/transactions/{id}/payment',
           '/api/customers/{id}',
@@ -246,13 +253,23 @@ describe('HTTP API', () => {
     });
   });
 
-  describe('GET /api/products/:id/quote', () => {
-    it('quotes the requested quantity', async () => {
-      useCases.getQuote.execute.mockResolvedValue(ok({ totalInCents: 100 }));
+  describe('POST /api/quotes', () => {
+    const cart = [
+      { productId: ID, quantity: 3 },
+      { productId: OTHER_ID, quantity: 1 },
+    ];
 
-      await api().get(`/api/products/${ID}/quote?quantity=3`).expect(200);
+    it('prices the products of a cart', async () => {
+      const quote = { items: [anItem()], currency: 'COP', totalInCents: 100 };
+      useCases.getQuote.execute.mockResolvedValue(ok(quote));
 
-      expect(useCases.getQuote.execute).toHaveBeenCalledWith(ID, 3);
+      const response = await api()
+        .post('/api/quotes')
+        .send({ items: cart })
+        .expect(200);
+
+      expect(response.body).toEqual(quote);
+      expect(useCases.getQuote.execute).toHaveBeenCalledWith(cart);
     });
 
     it('answers 409 when the stock is not enough', async () => {
@@ -260,11 +277,31 @@ describe('HTTP API', () => {
         err(appError('INSUFFICIENT_STOCK', 'Only 1 left')),
       );
 
-      await api().get(`/api/products/${ID}/quote?quantity=3`).expect(409);
+      await api().post('/api/quotes').send({ items: cart }).expect(409);
     });
 
-    it('rejects a quantity above the order limit', async () => {
-      await api().get(`/api/products/${ID}/quote?quantity=11`).expect(400);
+    it.each([
+      ['no items', {}],
+      ['an empty cart', { items: [] }],
+      ['items that are not a list', { items: 'all of them' }],
+      [
+        'a quantity above the limit',
+        { items: [{ productId: ID, quantity: 11 }] },
+      ],
+      ['the same product twice', { items: [cart[0], cart[0]] }],
+      [
+        'more than ten different products',
+        {
+          items: Array.from({ length: 11 }, (_, index) => ({
+            productId: `${ID.slice(0, -2)}${String(index).padStart(2, '0')}`,
+            quantity: 1,
+          })),
+        },
+      ],
+      ['a client-side price', { items: [{ ...cart[0], unitPriceInCents: 1 }] }],
+    ])('rejects %s', async (_name, body) => {
+      await api().post('/api/quotes').send(body).expect(400);
+      expect(useCases.getQuote.execute).not.toHaveBeenCalled();
     });
   });
 
@@ -281,6 +318,7 @@ describe('HTTP API', () => {
         id: 'transaction-1',
         reference: 'ORD-1',
         status: 'PENDING',
+        items: [anItem()],
         totalInCents: 21_050_000,
         delivery: { id: 'delivery-1', status: 'PENDING' },
       });
@@ -300,10 +338,19 @@ describe('HTTP API', () => {
     });
 
     it.each([
-      ['a malformed product id', { productId: 'abc' }],
-      ['a zero quantity', { quantity: 0 }],
-      ['a fractional quantity', { quantity: 1.5 }],
-      ['too many units', { quantity: 11 }],
+      [
+        'a malformed product id',
+        { items: [{ productId: 'abc', quantity: 1 }] },
+      ],
+      ['a zero quantity', { items: [{ productId: ID, quantity: 0 }] }],
+      ['a fractional quantity', { items: [{ productId: ID, quantity: 1.5 }] }],
+      ['too many units', { items: [{ productId: ID, quantity: 11 }] }],
+      ['no products', { items: [] }],
+      [
+        'the same product twice',
+        { items: [validOrder.items[0], validOrder.items[0]] },
+      ],
+      ['the old single product shape', { productId: ID, quantity: 1 }],
       [
         'an invalid email',
         { customer: { ...validOrder.customer, email: 'nope' } },

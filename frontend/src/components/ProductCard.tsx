@@ -1,73 +1,71 @@
 import { useState } from 'react'
+import { maxUnits } from '../store/cartSlice'
 import type { Product } from '../types'
 import { formatMoney } from '../utils/money'
-
-export const MAX_UNITS_PER_ORDER = 10
-const LOW_STOCK = 5
+import { Icon } from './Icon'
+import { ProductImage } from './ProductImage'
+import { QuantityStepper } from './QuantityStepper'
+import { StockBadge } from './StockBadge'
 
 interface ProductCardProps {
   product: Product
+  /** The first cards are visible without scrolling: their photo is not lazy. */
+  eager?: boolean
+  onOpen: (product: Product) => void
+  onAdd: (product: Product, quantity: number) => void
   onBuy: (product: Product, quantity: number) => void
 }
 
-const stockLabel = (stock: number): string => {
-  if (stock === 0) return 'Sold out'
-  if (stock <= LOW_STOCK) return `Only ${stock} left`
-  return `${stock} in stock`
-}
-
-export function ProductCard({ product, onBuy }: ProductCardProps) {
+export function ProductCard({ product, eager, onOpen, onAdd, onBuy }: ProductCardProps) {
   const [quantity, setQuantity] = useState(1)
   const soldOut = product.stock === 0
-  const maxQuantity = Math.min(product.stock, MAX_UNITS_PER_ORDER)
-  const stockTone = soldOut ? 'out' : product.stock <= LOW_STOCK ? 'low' : 'ok'
 
   return (
     <article className={`product ${soldOut ? 'product--sold-out' : ''}`}>
-      <img
-        className="product__image"
-        src={product.imageUrl}
-        alt=""
-        width={400}
-        height={300}
-        loading="lazy"
-        decoding="async"
-      />
+      <button
+        type="button"
+        className="product__media"
+        aria-label={`View details of ${product.name}`}
+        onClick={() => onOpen(product)}
+      >
+        <ProductImage
+          url={product.imageUrl}
+          width={480}
+          sizes="(min-width: 1100px) 280px, (min-width: 640px) 45vw, 92vw"
+          eager={eager}
+        />
+      </button>
+
       <div className="product__body">
-        <p className="product__category">{product.category}</p>
-        <h2 className="product__name">{product.name}</h2>
+        <p className="eyebrow">{product.category}</p>
+        <h3 className="product__name">{product.name}</h3>
         <p className="product__description">{product.description}</p>
 
         <div className="product__meta">
-          <strong className="product__price">
-            {formatMoney(product.priceInCents, product.currency)}
-          </strong>
-          <span className={`badge badge--${stockTone}`}>{stockLabel(product.stock)}</span>
+          <strong className="price">{formatMoney(product.priceInCents, product.currency)}</strong>
+          <StockBadge stock={product.stock} />
         </div>
 
         <div className="product__actions">
-          <div className="stepper" role="group" aria-label={`Quantity of ${product.name}`}>
-            <button
-              type="button"
-              aria-label="Remove one unit"
-              disabled={soldOut || quantity <= 1}
-              onClick={() => setQuantity(quantity - 1)}
-            >
-              −
-            </button>
-            <output aria-live="polite">{soldOut ? 0 : quantity}</output>
-            <button
-              type="button"
-              aria-label="Add one unit"
-              disabled={soldOut || quantity >= maxQuantity}
-              onClick={() => setQuantity(quantity + 1)}
-            >
-              +
-            </button>
-          </div>
+          <QuantityStepper
+            label={product.name}
+            value={quantity}
+            max={maxUnits(product)}
+            onChange={setQuantity}
+          />
           <button
             type="button"
-            className="button button--primary"
+            className="button button--outline"
+            disabled={soldOut}
+            aria-label={`Add ${product.name} to cart`}
+            onClick={() => onAdd(product, quantity)}
+          >
+            <Icon name="cart" size={18} />
+            Add
+          </button>
+          <button
+            type="button"
+            className="button button--primary product__buy"
             disabled={soldOut}
             aria-label={`Pay ${product.name} with credit card`}
             onClick={() => onBuy(product, quantity)}

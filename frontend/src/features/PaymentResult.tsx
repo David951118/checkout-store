@@ -1,4 +1,7 @@
 import { Backdrop } from '../components/Backdrop'
+import { CheckoutSteps } from '../components/CheckoutSteps'
+import { Icon, type IconName } from '../components/Icon'
+import { OrderLines } from '../components/OrderLines'
 import { useAppDispatch, useAppSelector } from '../store'
 import { loadProducts } from '../store/catalogSlice'
 import { checkoutClosed, pay } from '../store/checkoutSlice'
@@ -7,7 +10,7 @@ import { formatMoney } from '../utils/money'
 
 interface Outcome {
   tone: 'success' | 'failure' | 'waiting'
-  icon: string
+  icon: IconName
   title: string
   message: string
 }
@@ -15,31 +18,31 @@ interface Outcome {
 const OUTCOMES: Record<TransactionStatus, Outcome> = {
   APPROVED: {
     tone: 'success',
-    icon: '✓',
+    icon: 'check',
     title: 'Payment approved',
     message: 'Your order is confirmed and is being prepared for delivery.',
   },
   DECLINED: {
     tone: 'failure',
-    icon: '×',
+    icon: 'close',
     title: 'Payment declined',
     message: 'Your card was not charged. You can try again with another card.',
   },
   VOIDED: {
     tone: 'failure',
-    icon: '×',
+    icon: 'close',
     title: 'Payment voided',
     message: 'The payment was cancelled and your card was not charged.',
   },
   ERROR: {
     tone: 'failure',
-    icon: '!',
+    icon: 'alert',
     title: 'Payment failed',
     message: 'Something went wrong while processing the payment.',
   },
   PENDING: {
     tone: 'waiting',
-    icon: '…',
+    icon: 'clock',
     title: 'Payment in progress',
     message: 'Your bank is still confirming the payment. This can take a moment.',
   },
@@ -73,12 +76,23 @@ export function PaymentResult() {
 
   return (
     <Backdrop title={outcome.title} onClose={backToStore}>
+      <CheckoutSteps current={3} />
       <div className={`result result--${outcome.tone}`}>
-        <span className="result__icon" aria-hidden="true">
-          {outcome.icon}
+        <span className="result__icon">
+          <Icon name={outcome.icon} size={30} />
         </span>
         <p>{transaction.statusMessage ?? outcome.message}</p>
       </div>
+
+      <OrderLines
+        currency={transaction.currency}
+        lines={transaction.items.map((item) => ({
+          id: item.productId,
+          name: item.productName,
+          quantity: item.quantity,
+          totalInCents: item.unitPriceInCents * item.quantity,
+        }))}
+      />
 
       <dl className="summary">
         <div>
@@ -118,7 +132,7 @@ export function PaymentResult() {
       {transaction.status === 'PENDING' && (
         <button
           type="button"
-          className="button button--block"
+          className="button button--outline button--block"
           onClick={() => void dispatch(pay())}
         >
           Check status again

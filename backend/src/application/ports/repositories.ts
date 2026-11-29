@@ -24,6 +24,7 @@ export interface CardSummary {
 }
 
 export interface TransactionRepository {
+  /** Transactions are always read and saved together with their items. */
   findById(id: string): Promise<Transaction | null>;
   /** Locks the row until the surrounding unit of work finishes. */
   findByIdForUpdate(id: string): Promise<Transaction | null>;

@@ -29,7 +29,10 @@ import {
   DeliveriesController,
   HealthController,
 } from './infrastructure/http/controllers/customers-deliveries.controller';
-import { ProductsController } from './infrastructure/http/controllers/products.controller';
+import {
+  ProductsController,
+  QuotesController,
+} from './infrastructure/http/controllers/products.controller';
 import { TransactionsController } from './infrastructure/http/controllers/transactions.controller';
 import { PersistenceModule } from './infrastructure/persistence/persistence.module';
 
@@ -44,6 +47,7 @@ type Config = ConfigService<Env, true>;
   ],
   controllers: [
     ProductsController,
+    QuotesController,
     TransactionsController,
     CustomersController,
     DeliveriesController,

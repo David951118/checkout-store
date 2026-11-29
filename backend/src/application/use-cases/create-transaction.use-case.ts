@@ -2,25 +2,25 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { Customer, normalizeEmail } from '../../domain/customer';
 import { DeliveryAddress, DeliveryStatus } from '../../domain/delivery';
-import { AppError, appError } from '../../domain/errors';
+import { AppError } from '../../domain/errors';
+import { RequestedItem } from '../../domain/order';
 import { calculateAmounts } from '../../domain/pricing';
 import type { CheckoutFees } from '../../domain/pricing';
-import { Product, ensureStock } from '../../domain/product';
 import {
   TransactionDetails,
   TransactionStatus,
 } from '../../domain/transaction';
-import { Railway, Result, err, ok } from '../../shared/result';
+import { Railway, Result } from '../../shared/result';
 import type { ProductRepository, UnitOfWork } from '../ports/repositories';
 import {
   CHECKOUT_FEES,
   PRODUCT_REPOSITORY,
   UNIT_OF_WORK,
 } from '../ports/tokens';
+import { ResolvedOrder, resolveOrderItems } from '../resolve-order-items';
 
 export interface CreateTransactionCommand {
-  productId: string;
-  quantity: number;
+  items: RequestedItem[];
   customer: Omit<Customer, 'id'>;
   delivery: DeliveryAddress;
 }
@@ -40,21 +40,13 @@ export class CreateTransactionUseCase {
   execute(
     command: CreateTransactionCommand,
   ): Promise<Result<TransactionDetails, AppError>> {
-    return Railway.from(this.findProduct(command.productId))
-      .andThen((product) => ensureStock(product, command.quantity))
-      .map((product) => this.registerOrder(product, command))
+    return Railway.from(resolveOrderItems(this.products, command.items))
+      .map((order) => this.registerOrder(order, command))
       .toResult();
   }
 
-  private async findProduct(id: string): Promise<Result<Product, AppError>> {
-    const product = await this.products.findById(id);
-    return product
-      ? ok(product)
-      : err(appError('NOT_FOUND', `Product ${id} not found`));
-  }
-
   private registerOrder(
-    product: Product,
+    { items, currency }: ResolvedOrder,
     command: CreateTransactionCommand,
   ): Promise<TransactionDetails> {
     const email = normalizeEmail(command.customer.email);
@@ -74,14 +66,9 @@ export class CreateTransactionUseCase {
           id: randomUUID(),
           reference: buildReference(),
           customerId: customer.id,
-          productId: product.id,
-          quantity: command.quantity,
-          currency: product.currency,
-          ...calculateAmounts(
-            product.priceInCents,
-            command.quantity,
-            this.fees,
-          ),
+          items,
+          currency,
+          ...calculateAmounts(items, this.fees),
           status: TransactionStatus.PENDING,
           statusMessage: null,
           gatewayTransactionId: null,

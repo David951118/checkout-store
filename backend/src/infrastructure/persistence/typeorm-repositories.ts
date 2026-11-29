@@ -11,6 +11,7 @@ import {
 import { Customer } from '../../domain/customer';
 import { Delivery } from '../../domain/delivery';
 import { Page, ProductQuery, buildPage } from '../../domain/pagination';
+import { OrderItem } from '../../domain/order';
 import { Product } from '../../domain/product';
 import { Transaction, TransactionStatus } from '../../domain/transaction';
 import {
@@ -18,6 +19,7 @@ import {
   DeliveryEntity,
   ProductEntity,
   TransactionEntity,
+  TransactionItemEntity,
 } from './orm-entities';
 
 /** Escapes the LIKE wildcards so user input is always matched literally. */
@@ -109,25 +111,59 @@ export class TypeOrmCustomerRepository implements CustomerRepository {
   }
 }
 
+const toOrderItem = (line: TransactionItemEntity): OrderItem => ({
+  productId: line.productId,
+  productName: line.productName,
+  unitPriceInCents: line.unitPriceInCents,
+  quantity: line.quantity,
+});
+
 export class TypeOrmTransactionRepository implements TransactionRepository {
   constructor(private readonly manager: EntityManager) {}
 
-  findById(id: string): Promise<Transaction | null> {
-    return this.manager.findOneBy(TransactionEntity, { id });
+  async findById(id: string): Promise<Transaction | null> {
+    return this.withItems(
+      await this.manager.findOneBy(TransactionEntity, { id }),
+    );
   }
 
-  findByIdForUpdate(id: string): Promise<Transaction | null> {
-    return this.manager.findOne(TransactionEntity, {
-      where: { id },
-      lock: { mode: 'pessimistic_write' },
-    });
+  async findByIdForUpdate(id: string): Promise<Transaction | null> {
+    return this.withItems(
+      await this.manager.findOne(TransactionEntity, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      }),
+    );
   }
 
-  save(transaction: Transaction): Promise<Transaction> {
-    return this.manager.save(TransactionEntity, {
-      ...transaction,
+  async save({ items, ...row }: Transaction): Promise<Transaction> {
+    const saved = await this.manager.save(TransactionEntity, {
+      ...row,
       updatedAt: new Date(),
     });
+    // The lines of an order never change: they are written once and any
+    // later save of the same transaction leaves them as they are.
+    await this.manager
+      .createQueryBuilder()
+      .insert()
+      .into(TransactionItemEntity)
+      .values(items.map((item) => ({ ...item, transactionId: row.id })))
+      .orIgnore()
+      .execute();
+    return { ...saved, items };
+  }
+
+  private async withItems(
+    row: TransactionEntity | null,
+  ): Promise<Transaction | null> {
+    if (!row) {
+      return null;
+    }
+    const lines = await this.manager.find(TransactionItemEntity, {
+      where: { transactionId: row.id },
+      order: { productName: 'ASC' },
+    });
+    return { ...row, items: lines.map(toOrderItem) };
   }
 
   async claimForPayment(id: string, card: CardSummary): Promise<boolean> {

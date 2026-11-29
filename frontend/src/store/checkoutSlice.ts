@@ -10,13 +10,14 @@ import {
 import type {
   Acceptance,
   CardInput,
+  CartLine,
   Customer,
   DeliveryAddress,
-  Product,
   Quote,
   TokenizedCard,
   Transaction,
 } from '../types'
+import { cartCleared } from './cartSlice'
 
 /**
  * The five screens of the purchase:
@@ -25,10 +26,14 @@ import type {
  */
 export type CheckoutStep = 'browsing' | 'details' | 'summary' | 'processing' | 'result'
 
+export type CheckoutSource = 'cart' | 'product'
+
 export interface CheckoutState {
   step: CheckoutStep
-  product: Product | null
-  quantity: number
+  /** What is being bought: the whole cart, or one product bought directly. */
+  lines: CartLine[]
+  /** Where the purchase started; a paid cart is emptied, a direct buy is not. */
+  source: CheckoutSource
   customer: Customer
   delivery: DeliveryAddress
   /** Tokenized card. The number and the CVC are never stored. */
@@ -43,8 +48,8 @@ export interface CheckoutState {
 
 export const initialCheckoutState: CheckoutState = {
   step: 'browsing',
-  product: null,
-  quantity: 1,
+  lines: [],
+  source: 'product',
   customer: { fullName: '', email: '', phone: '' },
   delivery: { address: '', city: '', region: '', postalCode: '' },
   card: null,
@@ -87,11 +92,11 @@ export const submitDetails = createAsyncThunk<
   CheckoutDetails,
   ThunkConfig
 >('checkout/submitDetails', async ({ card, installments }, { getState }) => {
-  const { product, quantity } = getState().checkout
-  if (!product) throw new Error('There is no product selected')
+  const { lines } = getState().checkout
+  if (lines.length === 0) throw new Error('There are no products to pay')
   const [tokenized, quote] = await Promise.all([
     tokenizeCard(card, installments),
-    fetchQuote(product.id, quantity),
+    fetchQuote(lines),
   ])
   return { card: tokenized, quote }
 })
@@ -105,14 +110,20 @@ export const pay = createAsyncThunk<Transaction, void, ThunkConfig>(
   'checkout/pay',
   async (_, { getState, dispatch }) => {
     const { checkout } = getState()
-    const { product, card } = checkout
+    const { lines, card } = checkout
     let transactionId = checkout.transactionId
 
+    const finish = async (transaction: Transaction): Promise<Transaction> => {
+      const settled = await waitForFinalStatus(transaction)
+      // The cart was bought: it starts empty for the next purchase.
+      if (settled.status === 'APPROVED' && checkout.source === 'cart') dispatch(cartCleared())
+      return settled
+    }
+
     if (!transactionId) {
-      if (!product) throw new Error('There is no product selected')
+      if (lines.length === 0) throw new Error('There are no products to pay')
       const created = await createTransaction({
-        productId: product.id,
-        quantity: checkout.quantity,
+        lines,
         customer: checkout.customer,
         delivery: checkout.delivery,
       })
@@ -120,14 +131,14 @@ export const pay = createAsyncThunk<Transaction, void, ThunkConfig>(
       dispatch(checkoutSlice.actions.transactionCreated(transactionId))
     }
 
-    if (!card) return waitForFinalStatus(await fetchTransaction(transactionId))
+    if (!card) return finish(await fetchTransaction(transactionId))
 
     const acceptance = checkout.acceptance ?? (await fetchAcceptance())
     try {
-      return await waitForFinalStatus(await payTransaction(transactionId, card, acceptance))
+      return await finish(await payTransaction(transactionId, card, acceptance))
     } catch (error) {
       if (error instanceof ApiError && error.code === 'CONFLICT') {
-        return waitForFinalStatus(await fetchTransaction(transactionId))
+        return finish(await fetchTransaction(transactionId))
       }
       throw error
     }
@@ -138,7 +149,7 @@ const checkoutSlice = createSlice({
   name: 'checkout',
   initialState: initialCheckoutState,
   reducers: {
-    checkoutStarted(state, action: PayloadAction<{ product: Product; quantity: number }>) {
+    checkoutStarted(state, action: PayloadAction<{ lines: CartLine[]; source: CheckoutSource }>) {
       return {
         ...initialCheckoutState,
         // Contact data of a previous purchase is kept to save typing.
@@ -146,8 +157,8 @@ const checkoutSlice = createSlice({
         delivery: state.delivery,
         acceptance: state.acceptance,
         step: 'details',
-        product: action.payload.product,
-        quantity: action.payload.quantity,
+        lines: action.payload.lines,
+        source: action.payload.source,
       }
     },
     detailsReopened(state) {

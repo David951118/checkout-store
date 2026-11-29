@@ -1,7 +1,8 @@
 # Checkout Store
 
-A small store where a customer picks a product, pays it with a credit card through an
-external payment gateway (sandbox) and gets the result, while the stock is kept up to date.
+**Neonbyte**, a gaming gear store where a customer picks one or several products, pays them
+with a credit card through an external payment gateway (sandbox) and gets the result, while
+the stock is kept up to date.
 
 | Folder      | Stack                                                                    |
 | ----------- | ------------------------------------------------------------------------ |
@@ -24,6 +25,10 @@ external payment gateway (sandbox) and gets the result, while the stock is kept 
 5. Product page ◀── 4. Final status ◀─────────────────────┘
    (stock updated)
 ```
+
+The flow starts from **Pay with credit card** on any product (buys that product right away)
+or from the **cart**, which pays several products with a single charge. Both paths go
+through the same five screens.
 
 What happens when the customer presses **Pay**:
 
@@ -77,7 +82,8 @@ execute(command) {
 ```mermaid
 erDiagram
   CUSTOMERS ||--o{ TRANSACTIONS : places
-  PRODUCTS  ||--o{ TRANSACTIONS : "is bought in"
+  TRANSACTIONS ||--|{ TRANSACTION_ITEMS : contains
+  PRODUCTS  ||--o{ TRANSACTION_ITEMS : "is bought in"
   TRANSACTIONS ||--|| DELIVERIES : ships
   CUSTOMERS ||--o{ DELIVERIES : receives
 
@@ -101,8 +107,6 @@ erDiagram
     uuid id PK
     varchar reference UK "transaction number"
     uuid customer_id FK
-    uuid product_id FK
-    int quantity
     bigint amount_in_cents
     bigint base_fee_in_cents
     bigint delivery_fee_in_cents
@@ -113,6 +117,13 @@ erDiagram
     varchar card_brand
     char card_last_four
     timestamptz payment_started_at
+  }
+  TRANSACTION_ITEMS {
+    uuid transaction_id PK,FK
+    uuid product_id PK,FK
+    varchar product_name "name when it was bought"
+    bigint unit_price_in_cents "price when it was bought"
+    int quantity
   }
   DELIVERIES {
     uuid id PK
@@ -127,8 +138,11 @@ erDiagram
 ```
 
 - Money is stored as integer cents: no floating point rounding.
-- The schema is created by a migration and 12 dummy products are seeded by another one
-  (`backend/src/infrastructure/persistence/migrations`). Both run automatically at start-up.
+- A transaction has one row per product in `transaction_items`. Each row keeps the name and
+  the unit price the product had at purchase time, so later price changes never alter an
+  order that was already made.
+- The schema is created by migrations and 18 dummy products are seeded by another one
+  (`backend/src/infrastructure/persistence/migrations`). They run automatically at start-up.
 
 ## API
 
@@ -138,8 +152,8 @@ Base path `/api`. Full, interactive documentation in Swagger UI at `/api/docs`.
 | ------ | ------------------------------ | ----------------------------------------------------------- |
 | GET    | `/products`                    | Products with stock. Pagination, search, category, price range, in-stock and sorting |
 | GET    | `/products/{id}`               | One product with its current stock                          |
-| GET    | `/products/{id}/quote`         | Price of an order: products amount + base fee + delivery fee |
-| POST   | `/transactions`                | Creates a `PENDING` transaction with its customer and delivery |
+| POST   | `/quotes`                      | Prices a cart: products amount + base fee + delivery fee    |
+| POST   | `/transactions`                | Creates a `PENDING` transaction (1 to 10 products) with its customer and delivery |
 | POST   | `/transactions/{id}/payment`   | Charges the tokenized card and settles the order            |
 | GET    | `/transactions/{id}`           | Transaction status (refreshes a payment still pending)      |
 | GET    | `/customers/{id}`              | Customer                                                    |
@@ -155,9 +169,13 @@ Errors always have the same shape: `{ "statusCode": 409, "error": "INSUFFICIENT_
   any unknown field (for example `totalInCents`) is rejected.
 - **No double charge**: a transaction is atomically "claimed" before calling the gateway, so
   a double click, a retry or a refresh gets `409` instead of a second charge.
-- **Stock**: checked when the order is created and again right before charging; decreased
-  with a conditional `UPDATE ... WHERE stock >= quantity`, so it can never go below zero.
-  If the last unit is sold while a customer is paying, the delivery becomes `BACKORDERED`.
+- **Stock**: checked for every product when the order is created and again right before
+  charging; decreased with a conditional `UPDATE ... WHERE stock >= quantity`, so it can
+  never go below zero. If a product runs out while the customer is paying, the delivery
+  becomes `BACKORDERED`. Products are always taken in the same order, so two carts sharing
+  products cannot deadlock.
+- **Carts**: an order has 1 to 10 different products, up to 10 units each, and a product can
+  appear only once. The base fee and the delivery fee are charged once per order.
 - **Slow gateway**: card payments are asynchronous; the API polls for a few seconds and, if
   there is still no answer, the transaction stays `PENDING` and is refreshed on the next `GET`.
 - **Gateway down**: the order is settled as `ERROR`, the delivery is cancelled and the stock
@@ -179,30 +197,42 @@ Errors always have the same shape: `{ "statusCode": 409, "error": "INSUFFICIENT_
 
 ## Frontend
 
-- Redux Toolkit store (Flux): `catalog` (filters, products) and `checkout` (the 5-step flow).
-- **Resilient to refresh**: the checkout progress is mirrored to `localStorage`. After a
-  refresh the customer lands on the same screen; a payment that was in progress is resumed
-  without creating or charging anything twice.
+- Redux Toolkit store (Flux): `catalog` (filters, products), `cart` (products picked so far)
+  and `checkout` (the 5-step flow).
+- **Cart**: add products from the catalog or the product detail, change quantities, remove
+  them and pay everything at once. Paying a cart empties it; buying a single product
+  directly leaves the cart untouched.
+- **Resilient to refresh**: the cart and the checkout progress are mirrored to
+  `localStorage`. After a refresh the customer lands on the same screen; a payment that was
+  in progress is resumed without creating or charging anything twice.
 - Mobile first (designed for 375 px, iPhone SE) with CSS grid/flexbox and no CSS framework.
-- Product images are tiny inline-friendly SVGs (~0.6 kB each) with reserved aspect ratio:
-  they render instantly and cause no layout shift.
+  Dark gaming theme built on a handful of CSS custom properties; the payment screens keep
+  the palette but stay sober: high contrast, no glow, no motion.
+- Product photos come from [Unsplash](https://unsplash.com) (free to use). The photo host
+  resizes them on the fly, so each screen downloads only the size it needs (`srcset`), in a
+  modern format. Space is reserved for every image (no layout shift), photos below the fold
+  are lazy and a local placeholder is shown if a photo fails.
+- Self-hosted display font and inline SVG icons: no third-party requests besides the photos
+  and the payment gateway.
+- Accessible by default: labelled controls, visible focus, dialogs with `aria-modal`, live
+  announcements and reduced-motion support.
 - VISA / Mastercard / Amex detection with logo, Luhn check, expiry and CVC validation.
 
 ## Tests
 
 Unit tests with Jest on both sides. Run `npm run test:cov` in each folder.
 
-**Backend — 112 tests, 7 suites**
+**Backend — 141 tests, 7 suites**
 
 | Statements | Branches | Functions | Lines  |
 | ---------- | -------- | --------- | ------ |
-| 99.81 %    | 86.52 %  | 100 %     | 99.79 % |
+| 99.83 %    | 87.50 %  | 100 %     | 99.81 % |
 
-**Frontend — 109 tests, 4 suites**
+**Frontend — 140 tests, 4 suites**
 
 | Statements | Branches | Functions | Lines  |
 | ---------- | -------- | --------- | ------ |
-| 98.82 %    | 96.63 %  | 98.36 %   | 99.51 % |
+| 99.12 %    | 97.15 %  | 98.87 %   | 99.64 % |
 
 Both projects fail the test run if global coverage drops below 80 %.
 
