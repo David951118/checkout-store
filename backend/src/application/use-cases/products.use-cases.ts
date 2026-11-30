@@ -3,18 +3,19 @@ import { AppError, appError } from '../../domain/errors';
 import { Page, ProductQuery } from '../../domain/pagination';
 import { OrderAmounts, calculateAmounts } from '../../domain/pricing';
 import type { CheckoutFees } from '../../domain/pricing';
-import { Product, ensureStock } from '../../domain/product';
+import { OrderItem, RequestedItem } from '../../domain/order';
+import { Product } from '../../domain/product';
 import { Railway, Result, err, ok } from '../../shared/result';
 import type { ProductRepository } from '../ports/repositories';
 import { CHECKOUT_FEES, PRODUCT_REPOSITORY } from '../ports/tokens';
+import { resolveOrderItems } from '../resolve-order-items';
 
 export interface ProductCatalog extends Page<Product> {
   categories: string[];
 }
 
 export interface Quote extends OrderAmounts {
-  productId: string;
-  quantity: number;
+  items: OrderItem[];
   currency: string;
 }
 
@@ -74,17 +75,13 @@ export class GetQuoteUseCase {
     @Inject(CHECKOUT_FEES) private readonly fees: CheckoutFees,
   ) {}
 
-  execute(
-    productId: string,
-    quantity: number,
-  ): Promise<Result<Quote, AppError>> {
-    return Railway.from(findProduct(this.products, productId))
-      .andThen((product) => ensureStock(product, quantity))
-      .map((product) => ({
-        productId,
-        quantity,
-        currency: product.currency,
-        ...calculateAmounts(product.priceInCents, quantity, this.fees),
+  /** Prices a cart: what the customer would pay for these products today. */
+  execute(requested: RequestedItem[]): Promise<Result<Quote, AppError>> {
+    return Railway.from(resolveOrderItems(this.products, requested))
+      .map(({ items, currency }) => ({
+        items,
+        currency,
+        ...calculateAmounts(items, this.fees),
       }))
       .toResult();
   }

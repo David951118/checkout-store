@@ -1,6 +1,10 @@
 import { ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsDefined,
   IsEmail,
@@ -17,6 +21,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import type { ProductSortField, SortOrder } from '../../../domain/pagination';
+import { MAX_LINES_PER_ORDER } from '../../../domain/order';
 import { MAX_UNITS_PER_ORDER } from '../../../domain/product';
 
 const trim = ({ value }: { value: unknown }): unknown =>
@@ -79,12 +84,32 @@ export class ListProductsQueryDto {
   order: SortOrder = 'asc';
 }
 
-export class QuoteQueryDto {
-  @Type(() => Number)
+export class OrderItemDto {
+  @IsUUID()
+  productId!: string;
+
+  /** @example 1 */
   @IsInt()
   @Min(1)
   @Max(MAX_UNITS_PER_ORDER)
-  quantity: number = 1;
+  quantity!: number;
+}
+
+/** The products of a cart: between 1 and 10 lines, each product once. */
+const OrderItems = (): PropertyDecorator => (target, property) => {
+  IsArray()(target, property);
+  ArrayMinSize(1)(target, property);
+  ArrayMaxSize(MAX_LINES_PER_ORDER)(target, property);
+  ArrayUnique((item: OrderItemDto) => item?.productId, {
+    message: 'a product can only appear once in items',
+  })(target, property);
+  ValidateNested({ each: true })(target, property);
+  Type(() => OrderItemDto)(target, property);
+};
+
+export class QuoteRequestDto {
+  @OrderItems()
+  items!: OrderItemDto[];
 }
 
 export class CustomerDto {
@@ -139,14 +164,8 @@ export class DeliveryAddressDto {
 export class UpdateDeliveryDto extends PartialType(DeliveryAddressDto) {}
 
 export class CreateTransactionDto {
-  @IsUUID()
-  productId!: string;
-
-  /** @example 1 */
-  @IsInt()
-  @Min(1)
-  @Max(MAX_UNITS_PER_ORDER)
-  quantity!: number;
+  @OrderItems()
+  items!: OrderItemDto[];
 
   @IsDefined()
   @ValidateNested()

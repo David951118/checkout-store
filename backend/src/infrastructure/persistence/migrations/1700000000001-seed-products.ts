@@ -1,7 +1,8 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 interface SeedProduct {
-  slug: string;
+  /** Id of a free-to-use photo hosted by Unsplash. */
+  photo: string;
   name: string;
   description: string;
   category: string;
@@ -9,115 +10,171 @@ interface SeedProduct {
   stock: number;
 }
 
+const PHOTO_HOST = 'https://images.unsplash.com/photo-';
+
 /** Prices are in COP; they are stored in cents. */
 const PRODUCTS: SeedProduct[] = [
   {
-    slug: 'headphones',
-    name: 'Aura Wireless Headphones',
+    photo: '1538481199705-c710c4e965fc',
+    name: 'Spectra RGB Mechanical Keyboard',
     description:
-      'Over-ear headphones with active noise cancelling and 30 hours of battery.',
+      'Full-size mechanical keyboard with linear switches, per-key RGB and an aluminium top plate.',
+    category: 'peripherals',
+    price: 389_900,
+    stock: 15,
+  },
+  {
+    photo: '1612198188060-c7c2a3b66eae',
+    name: 'Phantom 60 Compact Keyboard',
+    description:
+      'Hot-swappable 60% keyboard with ice-blue backlight and a detachable USB-C cable.',
+    category: 'peripherals',
+    price: 279_900,
+    stock: 22,
+  },
+  {
+    photo: '1771444700533-ff7aa34d29fe',
+    name: 'Wraith Ultralight Mouse',
+    description:
+      'Honeycomb shell of only 58 g, 26K optical sensor and a flexible paracord cable.',
+    category: 'peripherals',
+    price: 219_900,
+    stock: 30,
+  },
+  {
+    photo: '1629429408209-1f912961dbd8',
+    name: 'Glitch RGB Gaming Mouse',
+    description:
+      'Ergonomic mouse with seven programmable buttons, adjustable DPI and RGB side lighting.',
+    category: 'peripherals',
+    price: 149_900,
+    stock: 40,
+  },
+  {
+    photo: '1616071358409-ef30a44a90bb',
+    name: 'Gridline XL Desk Mat',
+    description:
+      'Extended 90 x 40 cm cloth mat with stitched edges and a non-slip rubber base.',
+    category: 'peripherals',
+    price: 89_900,
+    stock: 50,
+  },
+  {
+    photo: '1612287230202-1ff1d85d1bdf',
+    name: 'Neon Wireless Controller',
+    description:
+      'Bluetooth controller with hall-effect sticks, rumble triggers and 30 hours of battery.',
+    category: 'peripherals',
+    price: 289_900,
+    stock: 18,
+  },
+  {
+    photo: '1552820728-8b83bb6b773f',
+    name: 'Onyx Pro Controller',
+    description:
+      'Tournament controller with back paddles, trigger stops and swappable thumbsticks.',
+    category: 'peripherals',
+    price: 379_900,
+    stock: 4,
+  },
+  {
+    photo: '1610041321327-b794c052db27',
+    name: 'Banshee 7.1 Gaming Headset',
+    description:
+      'Closed-back headset with virtual 7.1 surround, memory foam pads and a noise-cancelling mic.',
     category: 'audio',
     price: 349_900,
     stock: 12,
   },
   {
-    slug: 'earbuds',
-    name: 'Pulse True Wireless Earbuds',
+    photo: '1606220588913-b3aacb4d2f46',
+    name: 'Pulse Low-Latency Earbuds',
     description:
-      'Sweat resistant earbuds with a pocket charging case and touch controls.',
+      'True wireless earbuds with a 40 ms game mode, touch controls and a pocket charging case.',
     category: 'audio',
-    price: 189_900,
+    price: 259_900,
     stock: 25,
   },
   {
-    slug: 'speaker',
-    name: 'Boom Portable Speaker',
+    photo: '1478737270239-2f02b77fc618',
+    name: 'Oracle Studio Microphone',
     description:
-      'Waterproof bluetooth speaker with deep bass and 12 hours of playtime.',
+      'USB condenser microphone with cardioid pickup, shock mount and tap-to-mute.',
     category: 'audio',
-    price: 229_900,
+    price: 429_900,
+    stock: 9,
+  },
+  {
+    photo: '1626218174358-7769486c4b79',
+    name: 'Horizon 27 QHD Gaming Monitor',
+    description:
+      '27 inch QHD panel at 165 Hz with 1 ms response time and adaptive sync.',
+    category: 'hardware',
+    price: 1_299_900,
     stock: 8,
   },
   {
-    slug: 'smartwatch',
-    name: 'Orbit Smartwatch',
+    photo: '1603302576837-37561b2e2302',
+    name: 'Kitsune 15 Gaming Laptop',
     description:
-      'Tracks heart rate, sleep and workouts. AMOLED display and 7 day battery.',
-    category: 'wearables',
-    price: 459_900,
-    stock: 10,
+      '15.6 inch laptop at 144 Hz with a dedicated GPU, 16 GB of RAM and a 1 TB SSD.',
+    category: 'hardware',
+    price: 5_499_900,
+    stock: 5,
   },
   {
-    slug: 'fitness-band',
-    name: 'Stride Fitness Band',
+    photo: '1660855551740-4474188debdb',
+    name: 'Monolith Gaming Tower',
     description:
-      'Slim activity tracker with step counter, notifications and water resistance.',
-    category: 'wearables',
-    price: 129_900,
-    stock: 30,
-  },
-  {
-    slug: 'keyboard',
-    name: 'Tactile Mechanical Keyboard',
-    description:
-      'Compact 75% layout with hot-swappable switches and white backlight.',
-    category: 'accessories',
-    price: 279_900,
-    stock: 15,
-  },
-  {
-    slug: 'mouse',
-    name: 'Glide Ergonomic Mouse',
-    description:
-      'Silent wireless mouse with adjustable DPI and a rechargeable battery.',
-    category: 'accessories',
-    price: 99_900,
-    stock: 40,
-  },
-  {
-    slug: 'power-bank',
-    name: 'Volt 20000 Power Bank',
-    description:
-      'Fast charging 20,000 mAh battery with two USB-C ports and LED indicator.',
-    category: 'accessories',
-    price: 149_900,
+      'Liquid-cooled desktop with a tempered glass panel, 32 GB of RAM and a 2 TB SSD.',
+    category: 'hardware',
+    price: 7_899_900,
     stock: 3,
   },
   {
-    slug: 'backpack',
-    name: 'Nomad Laptop Backpack',
+    photo: '1749135583913-5372ea06ee37',
+    name: 'Drift Handheld Console',
     description:
-      'Water repellent backpack with padded 16 inch laptop sleeve and USB port.',
-    category: 'accessories',
-    price: 169_900,
-    stock: 18,
+      '7 inch handheld that runs your PC library on the go, with a 120 Hz touch screen.',
+    category: 'hardware',
+    price: 2_199_900,
+    stock: 0,
   },
   {
-    slug: 'lamp',
-    name: 'Halo Smart Desk Lamp',
+    photo: '1622979135225-d2ba269cf1ac',
+    name: 'Mirage VR Headset',
     description:
-      'Dimmable LED lamp with warm and cool modes and wireless phone charging.',
-    category: 'home',
-    price: 139_900,
-    stock: 20,
-  },
-  {
-    slug: 'coffee-maker',
-    name: 'Brew Compact Coffee Maker',
-    description:
-      'Programmable drip coffee maker for 6 cups with reusable filter.',
-    category: 'home',
-    price: 199_900,
+      'Standalone virtual reality headset with inside-out tracking and two motion controllers.',
+    category: 'hardware',
+    price: 2_499_900,
     stock: 6,
   },
   {
-    slug: 'camera',
-    name: 'Snap Instant Camera',
+    photo: '1770195555068-37103df33bf8',
+    name: 'Throne Ergonomic Gaming Chair',
     description:
-      'Point and shoot instant camera with automatic exposure and selfie mirror.',
-    category: 'home',
-    price: 389_900,
-    stock: 0,
+      'Reclining chair with lumbar support, 4D armrests and breathable fabric.',
+    category: 'setup',
+    price: 1_149_900,
+    stock: 7,
+  },
+  {
+    photo: '1623949556303-b0d17d198863',
+    name: 'Iris 1080p Streaming Webcam',
+    description:
+      'Full HD webcam at 60 fps with autofocus, privacy shutter and a monitor clip.',
+    category: 'setup',
+    price: 319_900,
+    stock: 14,
+  },
+  {
+    photo: '1618403323851-ac3d38029495',
+    name: 'Aurora Smart LED Strip',
+    description:
+      'Five metres of addressable RGB lights that sync with your games and music.',
+    category: 'setup',
+    price: 79_900,
+    stock: 60,
   },
 ];
 
@@ -136,7 +193,7 @@ export class SeedProducts1700000000001 implements MigrationInterface {
           product.category,
           product.price * 100,
           product.stock,
-          `/images/products/${product.slug}.svg`,
+          `${PHOTO_HOST}${product.photo}`,
         ],
       );
     }

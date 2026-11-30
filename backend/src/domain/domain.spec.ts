@@ -1,6 +1,11 @@
-import { aDelivery, aProduct, fees } from '../testing/in-memory';
+import { aDelivery, aProduct, anItem, fees } from '../testing/in-memory';
 import { normalizeEmail } from './customer';
 import { canChangeAddress } from './delivery';
+import {
+  MAX_LINES_PER_ORDER,
+  buildOrderItem,
+  validateRequestedItems,
+} from './order';
 import { buildPage } from './pagination';
 import { calculateAmounts } from './pricing';
 import { MAX_UNITS_PER_ORDER, ensureStock } from './product';
@@ -36,11 +41,74 @@ describe('ensureStock', () => {
 
 describe('calculateAmounts', () => {
   it('adds the base fee and the delivery fee to the products amount', () => {
-    expect(calculateAmounts(10_000_000, 2, fees)).toEqual({
+    expect(calculateAmounts([anItem()], fees)).toEqual({
       amountInCents: 20_000_000,
       baseFeeInCents: 250_000,
       deliveryFeeInCents: 800_000,
       totalInCents: 21_050_000,
+    });
+  });
+
+  it('charges the fees once, no matter how many products are bought', () => {
+    const lines = [
+      anItem(),
+      anItem({
+        productId: 'product-2',
+        unitPriceInCents: 500_000,
+        quantity: 3,
+      }),
+    ];
+
+    expect(calculateAmounts(lines, fees)).toMatchObject({
+      amountInCents: 21_500_000,
+      totalInCents: 22_550_000,
+    });
+  });
+});
+
+describe('order items', () => {
+  const line = (productId: string) => ({ productId, quantity: 1 });
+
+  it('accepts a list of different products', () => {
+    const items = [line('a'), line('b')];
+    expect(validateRequestedItems(items)).toEqual({ ok: true, value: items });
+  });
+
+  it('rejects an empty order', () => {
+    expect(validateRequestedItems([])).toMatchObject({
+      ok: false,
+      error: { kind: 'VALIDATION' },
+    });
+  });
+
+  it('rejects more lines than the order limit', () => {
+    const items = Array.from({ length: MAX_LINES_PER_ORDER + 1 }, (_, index) =>
+      line(`product-${index}`),
+    );
+    expect(validateRequestedItems(items)).toMatchObject({
+      ok: false,
+      error: { kind: 'VALIDATION' },
+    });
+  });
+
+  it('rejects the same product twice', () => {
+    expect(validateRequestedItems([line('a'), line('a')])).toMatchObject({
+      ok: false,
+      error: { kind: 'VALIDATION' },
+    });
+  });
+
+  it('copies the name and the price of the product into the line', () => {
+    expect(buildOrderItem(aProduct(), 2)).toEqual({
+      ok: true,
+      value: anItem(),
+    });
+  });
+
+  it('does not build a line without stock', () => {
+    expect(buildOrderItem(aProduct({ stock: 1 }), 2)).toMatchObject({
+      ok: false,
+      error: { kind: 'INSUFFICIENT_STOCK' },
     });
   });
 });

@@ -1,4 +1,5 @@
 import { Delivery } from './delivery';
+import { OrderItem } from './order';
 import { OrderAmounts } from './pricing';
 
 export const TransactionStatus = {
@@ -15,8 +16,8 @@ export interface Transaction extends OrderAmounts {
   id: string;
   reference: string;
   customerId: string;
-  productId: string;
-  quantity: number;
+  /** The products bought, with the price they had when the order was made. */
+  items: OrderItem[];
   currency: string;
   status: TransactionStatus;
   statusMessage: string | null;

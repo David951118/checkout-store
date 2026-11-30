@@ -12,3 +12,4 @@ coverage/
 *.pdf
 .serverless/
 cdk.out/
+infra/params.json

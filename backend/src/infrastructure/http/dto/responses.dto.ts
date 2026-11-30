@@ -27,9 +27,16 @@ export class ProductCatalogDto {
   categories!: string[];
 }
 
-export class QuoteDto {
+export class OrderItemResponseDto {
   productId!: string;
+  /** Name of the product when the order was priced. */
+  productName!: string;
+  unitPriceInCents!: number;
   quantity!: number;
+}
+
+export class QuoteDto {
+  items!: OrderItemResponseDto[];
   currency!: string;
   amountInCents!: number;
   baseFeeInCents!: number;
@@ -63,9 +70,9 @@ export class TransactionDto {
   @ApiProperty({ enum: Object.values(TransactionStatus) })
   status!: TransactionStatus;
   statusMessage!: string | null;
-  productId!: string;
   customerId!: string;
-  quantity!: number;
+  /** The products bought, with the price they had when the order was made. */
+  items!: OrderItemResponseDto[];
   currency!: string;
   amountInCents!: number;
   baseFeeInCents!: number;
@@ -87,9 +94,8 @@ export const toTransactionDto = ({
   reference: transaction.reference,
   status: transaction.status,
   statusMessage: transaction.statusMessage,
-  productId: transaction.productId,
   customerId: transaction.customerId,
-  quantity: transaction.quantity,
+  items: transaction.items,
   currency: transaction.currency,
   amountInCents: transaction.amountInCents,
   baseFeeInCents: transaction.baseFeeInCents,
