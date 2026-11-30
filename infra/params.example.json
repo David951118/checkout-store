@@ -1,0 +1,10 @@
+{
+  "Parameters": {
+    "AmiId": "ami-xxxxxxxxxxxxxxxxx",
+    "RepoBranch": "main",
+    "DbPassword": "ChangeMeToALongRandomValue123",
+    "PaymentGatewayUrl": "https://sandbox.payment-gateway.example/v1",
+    "PaymentGatewayPrivateKey": "prv_test_xxxxxxxxxxxx",
+    "PaymentGatewayIntegritySecret": "test_integrity_xxxxxxxxxxxx"
+  }
+}
