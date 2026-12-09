@@ -108,6 +108,7 @@ erDiagram
     varchar reference UK "transaction number"
     uuid customer_id FK
     bigint amount_in_cents
+    bigint vat_in_cents "IVA 19% of the amount, default 0"
     bigint base_fee_in_cents
     bigint delivery_fee_in_cents
     bigint total_in_cents
@@ -152,7 +153,7 @@ Base path `/api`. Full, interactive documentation in Swagger UI at `/api/docs`.
 | ------ | ------------------------------ | ----------------------------------------------------------- |
 | GET    | `/products`                    | Products with stock. Pagination, search, category, price range, in-stock and sorting |
 | GET    | `/products/{id}`               | One product with its current stock                          |
-| POST   | `/quotes`                      | Prices a cart: products amount + base fee + delivery fee    |
+| POST   | `/quotes`                      | Prices a cart: products amount + VAT (19%) + base fee + delivery fee |
 | POST   | `/transactions`                | Creates a `PENDING` transaction (1 to 10 products) with its customer and delivery |
 | POST   | `/transactions/{id}/payment`   | Charges the tokenized card and settles the order            |
 | GET    | `/transactions/{id}`           | Transaction status (refreshes a payment still pending)      |
@@ -176,6 +177,9 @@ Errors always have the same shape: `{ "statusCode": 409, "error": "INSUFFICIENT_
   products cannot deadlock.
 - **Carts**: an order has 1 to 10 different products, up to 10 units each, and a product can
   appear only once. The base fee and the delivery fee are charged once per order.
+- **VAT (IVA)**: 19% over the base value of the products (not over the fees), rounded to
+  whole cents and returned apart as `vatInCents`. It is stored in `transactions.vat_in_cents`;
+  orders made before it existed keep `0` and the total they were charged.
 - **Slow gateway**: card payments are asynchronous; the API polls for a few seconds and, if
   there is still no answer, the transaction stays `PENDING` and is refreshed on the next `GET`.
 - **Gateway down**: the order is settled as `ERROR`, the delivery is cancelled and the stock

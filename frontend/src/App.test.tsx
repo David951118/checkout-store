@@ -22,6 +22,7 @@ import {
   atSummary,
   renderWithStore,
 } from './test/fixtures'
+import type { Quote } from './types'
 
 jest.mock('./api/storeApi')
 jest.mock('./api/gatewayApi')
@@ -183,9 +184,10 @@ describe('checkout flow', () => {
     const summary = await screen.findByRole('dialog', { name: 'Payment summary' })
     expect(orderLines(summary)).toHaveTextContent(/2 × Aura Wireless Headphones.*699\.800/)
     expect(within(summary).getByText('Products').nextSibling).toHaveTextContent(/699\.800/)
+    expect(within(summary).getByText('IVA (19%)').nextSibling).toHaveTextContent(/132\.962/)
     expect(within(summary).getByText('Base fee').nextSibling).toHaveTextContent(/2\.500/)
     expect(within(summary).getByText('Delivery fee').nextSibling).toHaveTextContent(/8\.000/)
-    expect(within(summary).getByText('Total').nextSibling).toHaveTextContent(/710\.300/)
+    expect(within(summary).getByText('Total').nextSibling).toHaveTextContent(/843\.262/)
     expect(within(summary).getByText(/Card ending in 4242/)).toBeInTheDocument()
     await user.click(within(summary).getByRole('button', { name: /^Pay / }))
 
@@ -281,6 +283,64 @@ describe('checkout flow', () => {
     await user.click(screen.getByRole('button', { name: /^Pay / }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Only 1 unit left in stock')
+  })
+
+  describe('VAT in the summary', () => {
+    // 19% of the products: 10.000,00 -> 1.900,00. The API computes it, and the total.
+    const quoteWithVat = {
+      ...aQuote,
+      amountInCents: 10_000_00,
+      vatInCents: 1_900_00,
+      baseFeeInCents: 2_500_00,
+      deliveryFeeInCents: 8_000_00,
+      totalInCents: 22_400_00,
+    }
+    const rowLabels = (dialog: HTMLElement) =>
+      within(dialog)
+        .getAllByRole('term')
+        .map((term) => term.textContent)
+
+    it('shows the VAT the API returns in its own row, after the products', () => {
+      renderWithStore(<App />, atSummary({ quote: quoteWithVat }))
+
+      const summary = screen.getByRole('dialog', { name: 'Payment summary' })
+      expect(within(summary).getByText('IVA (19%)').nextSibling).toHaveTextContent(/^\$\s1\.900$/)
+      expect(rowLabels(summary)).toEqual([
+        'Products',
+        'IVA (19%)',
+        'Base fee',
+        'Delivery fee',
+        'Total',
+      ])
+    })
+
+    it('charges the total of the API, which includes the VAT', () => {
+      renderWithStore(<App />, atSummary({ quote: quoteWithVat }))
+
+      const summary = screen.getByRole('dialog', { name: 'Payment summary' })
+      expect(within(summary).getByText('Total').nextSibling).toHaveTextContent(/^\$\s22\.400$/)
+      expect(within(summary).getByRole('button', { name: /^Pay / })).toHaveTextContent(
+        /^Pay \$\s22\.400$/,
+      )
+    })
+
+    it('does not add the VAT on its own: it shows whatever the API returns', () => {
+      const quote = { ...quoteWithVat, vatInCents: 1_234_00, totalInCents: 99_999_00 }
+      renderWithStore(<App />, atSummary({ quote }))
+
+      const summary = screen.getByRole('dialog', { name: 'Payment summary' })
+      expect(within(summary).getByText('IVA (19%)').nextSibling).toHaveTextContent(/^\$\s1\.234$/)
+      expect(within(summary).getByText('Total').nextSibling).toHaveTextContent(/^\$\s99\.999$/)
+    })
+
+    it('shows no VAT, and never NaN, for a quote saved before the VAT existed', () => {
+      const { vatInCents: _vatInCents, ...oldQuote } = aQuote
+      renderWithStore(<App />, atSummary({ quote: oldQuote as Quote }))
+
+      const summary = screen.getByRole('dialog', { name: 'Payment summary' })
+      expect(within(summary).getByText('IVA (19%)').nextSibling).toHaveTextContent(/^\$\s0$/)
+      expect(summary).not.toHaveTextContent('NaN')
+    })
   })
 
   it('renders nothing for a summary without a quote', () => {

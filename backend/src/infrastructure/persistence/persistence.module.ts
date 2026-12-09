@@ -13,6 +13,7 @@ import { Env } from '../config/env';
 import { InitSchema1700000000000 } from './migrations/1700000000000-init-schema';
 import { SeedProducts1700000000001 } from './migrations/1700000000001-seed-products';
 import { TransactionItems1700000000002 } from './migrations/1700000000002-transaction-items';
+import { TransactionVat1700000000003 } from './migrations/1700000000003-transaction-vat';
 import { ORM_ENTITIES } from './orm-entities';
 import {
   TypeOrmCustomerRepository,
@@ -62,6 +63,7 @@ const providers = [
           InitSchema1700000000000,
           SeedProducts1700000000001,
           TransactionItems1700000000002,
+          TransactionVat1700000000003,
         ],
         migrationsRun: true,
         synchronize: false,

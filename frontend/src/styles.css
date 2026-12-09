@@ -1061,6 +1061,29 @@ a {
   color: var(--cyan);
 }
 
+/* The fees breakdown of the payment summary: five rows in the height the four
+   used to take (4 x 34 + 59 = 195px, it was 3 x 45 + 61 = 196px), and amounts
+   that never break in two lines. */
+.summary--breakdown > div {
+  align-items: baseline;
+  padding: 6px 0;
+  font-size: 0.875rem;
+}
+
+.summary--breakdown dt {
+  min-width: 0;
+}
+
+.summary--breakdown dd {
+  flex: none;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.summary--breakdown .summary__total {
+  padding: 13px 0;
+}
+
 .summary__details {
   display: grid;
   gap: 10px;

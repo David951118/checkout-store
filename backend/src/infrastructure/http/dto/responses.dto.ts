@@ -38,9 +38,13 @@ export class OrderItemResponseDto {
 export class QuoteDto {
   items!: OrderItemResponseDto[];
   currency!: string;
+  /** Base value of the products, before VAT and fees. */
   amountInCents!: number;
+  /** VAT (IVA, 19%) over the base value of the products. */
+  vatInCents!: number;
   baseFeeInCents!: number;
   deliveryFeeInCents!: number;
+  /** Products + VAT + base fee + delivery fee. */
   totalInCents!: number;
 }
 
@@ -74,9 +78,13 @@ export class TransactionDto {
   /** The products bought, with the price they had when the order was made. */
   items!: OrderItemResponseDto[];
   currency!: string;
+  /** Base value of the products, before VAT and fees. */
   amountInCents!: number;
+  /** VAT (IVA, 19%) over the base value of the products. */
+  vatInCents!: number;
   baseFeeInCents!: number;
   deliveryFeeInCents!: number;
+  /** Products + VAT + base fee + delivery fee. */
   totalInCents!: number;
   cardBrand!: string | null;
   cardLastFour!: string | null;
@@ -98,6 +106,7 @@ export const toTransactionDto = ({
   items: transaction.items,
   currency: transaction.currency,
   amountInCents: transaction.amountInCents,
+  vatInCents: transaction.vatInCents,
   baseFeeInCents: transaction.baseFeeInCents,
   deliveryFeeInCents: transaction.deliveryFeeInCents,
   totalInCents: transaction.totalInCents,

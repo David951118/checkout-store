@@ -38,6 +38,7 @@ export class TransactionEntity {
   @Column({ name: 'customer_id', type: 'uuid' }) customerId!: string;
   @Column() currency!: string;
   @money('amount_in_cents') amountInCents!: number;
+  @money('vat_in_cents') vatInCents!: number;
   @money('base_fee_in_cents') baseFeeInCents!: number;
   @money('delivery_fee_in_cents') deliveryFeeInCents!: number;
   @money('total_in_cents') totalInCents!: number;

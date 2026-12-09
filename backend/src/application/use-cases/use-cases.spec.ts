@@ -92,9 +92,10 @@ describe('product use cases', () => {
         items: [anItem()],
         currency: 'COP',
         amountInCents: 20_000_000,
+        vatInCents: 3_800_000,
         baseFeeInCents: 250_000,
         deliveryFeeInCents: 800_000,
-        totalInCents: 21_050_000,
+        totalInCents: 24_850_000,
       }),
     );
   });
@@ -125,7 +126,8 @@ describe('product use cases', () => {
       value: {
         items: [anItem(), mouseItem],
         amountInCents: 21_500_000,
-        totalInCents: 22_550_000,
+        vatInCents: 4_085_000,
+        totalInCents: 26_635_000,
       },
     });
   });
@@ -203,8 +205,15 @@ describe('CreateTransactionUseCase', () => {
       status: 'PENDING',
       items: [anItem()],
       amountInCents: 20_000_000,
-      totalInCents: 21_050_000,
+      vatInCents: 3_800_000,
+      baseFeeInCents: 250_000,
+      deliveryFeeInCents: 800_000,
+      totalInCents: 24_850_000,
       gatewayTransactionId: null,
+    });
+    expect(store.transactionRows.get(transaction.id)).toMatchObject({
+      vatInCents: 3_800_000,
+      totalInCents: 24_850_000,
     });
     expect(transaction.reference).toMatch(/^ORD-\d+-[0-9A-F]{8}$/);
     expect(delivery).toMatchObject({
@@ -282,7 +291,8 @@ describe('CreateTransactionUseCase', () => {
         transaction: {
           items: [anItem(), mouseItem],
           amountInCents: 21_500_000,
-          totalInCents: 22_550_000,
+          vatInCents: 4_085_000,
+          totalInCents: 26_635_000,
         },
       },
     });
@@ -350,7 +360,8 @@ describe('ProcessPaymentUseCase', () => {
     expect(store.productRows.get('product-1')?.stock).toBe(3);
     expect(gateway.charge).toHaveBeenCalledWith({
       reference: 'ORD-1',
-      amountInCents: 21_050_000,
+      // The card is charged the total, VAT included.
+      amountInCents: 24_850_000,
       currency: 'COP',
       customerEmail: 'ada@example.com',
       cardToken: 'tok_test_1',

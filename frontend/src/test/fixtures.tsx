@@ -59,13 +59,15 @@ const anItem = {
   quantity: 2,
 }
 
+// VAT is 19% of the products amount; the total adds it to the amount and the fees.
 export const aQuote: Quote = {
   items: [anItem],
   currency: 'COP',
   amountInCents: 69_980_000,
+  vatInCents: 13_296_200,
   baseFeeInCents: 250_000,
   deliveryFeeInCents: 800_000,
-  totalInCents: 71_030_000,
+  totalInCents: 84_326_200,
 }
 
 export const aCard: TokenizedCard = {
@@ -104,9 +106,10 @@ export const aTransaction = (overrides: Partial<Transaction> = {}): Transaction 
   items: [anItem],
   currency: 'COP',
   amountInCents: 69_980_000,
+  vatInCents: 13_296_200,
   baseFeeInCents: 250_000,
   deliveryFeeInCents: 800_000,
-  totalInCents: 71_030_000,
+  totalInCents: 84_326_200,
   cardBrand: 'VISA',
   cardLastFour: '4242',
   delivery: {

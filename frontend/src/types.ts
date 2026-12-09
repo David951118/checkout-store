@@ -46,6 +46,8 @@ export interface Quote {
   items: OrderItem[]
   currency: string
   amountInCents: number
+  /** VAT (IVA, 19% of amountInCents), computed by the API. */
+  vatInCents: number
   baseFeeInCents: number
   deliveryFeeInCents: number
   totalInCents: number
@@ -81,6 +83,7 @@ export interface Transaction {
   items: OrderItem[]
   currency: string
   amountInCents: number
+  vatInCents: number
   baseFeeInCents: number
   deliveryFeeInCents: number
   totalInCents: number

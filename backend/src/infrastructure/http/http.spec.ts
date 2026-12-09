@@ -260,7 +260,15 @@ describe('HTTP API', () => {
     ];
 
     it('prices the products of a cart', async () => {
-      const quote = { items: [anItem()], currency: 'COP', totalInCents: 100 };
+      const quote = {
+        items: [anItem()],
+        currency: 'COP',
+        amountInCents: 20_000_000,
+        vatInCents: 3_800_000,
+        baseFeeInCents: 250_000,
+        deliveryFeeInCents: 800_000,
+        totalInCents: 24_850_000,
+      };
       useCases.getQuote.execute.mockResolvedValue(ok(quote));
 
       const response = await api()
@@ -269,6 +277,9 @@ describe('HTTP API', () => {
         .expect(200);
 
       expect(response.body).toEqual(quote);
+      expect((response.body as { vatInCents: number }).vatInCents).toBe(
+        3_800_000,
+      );
       expect(useCases.getQuote.execute).toHaveBeenCalledWith(cart);
     });
 
@@ -319,7 +330,11 @@ describe('HTTP API', () => {
         reference: 'ORD-1',
         status: 'PENDING',
         items: [anItem()],
-        totalInCents: 21_050_000,
+        amountInCents: 20_000_000,
+        vatInCents: 3_800_000,
+        baseFeeInCents: 250_000,
+        deliveryFeeInCents: 800_000,
+        totalInCents: 24_850_000,
         delivery: { id: 'delivery-1', status: 'PENDING' },
       });
       expect(useCases.createTransaction.execute).toHaveBeenCalledWith({

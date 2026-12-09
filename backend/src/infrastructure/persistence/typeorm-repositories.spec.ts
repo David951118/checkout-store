@@ -1,4 +1,4 @@
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, getMetadataArgsStorage } from 'typeorm';
 import {
   aCustomer,
   aDelivery,
@@ -251,6 +251,36 @@ describe('TypeOrmTransactionRepository', () => {
     expect(saved.items).toEqual([anItem()]);
     const [, savedRow] = manager.save.mock.calls[0];
     expect(savedRow).not.toHaveProperty('items');
+  });
+
+  it('stores the VAT of the order in the transaction row', async () => {
+    const { manager, asManager } = createManager();
+
+    const saved = await new TypeOrmTransactionRepository(asManager).save(
+      aTransaction(),
+    );
+
+    const [entity, savedRow] = manager.save.mock.calls[0];
+    expect(entity).toBe(TransactionEntity);
+    expect(savedRow).toMatchObject({
+      amountInCents: 20_000_000,
+      vatInCents: 3_800_000,
+      totalInCents: 24_850_000,
+    });
+    expect(saved.vatInCents).toBe(3_800_000);
+  });
+
+  it('maps the VAT to its own BIGINT column of the transactions table', () => {
+    const column = getMetadataArgsStorage().columns.find(
+      ({ target, propertyName }) =>
+        target === TransactionEntity && propertyName === 'vatInCents',
+    );
+
+    expect(column?.options).toMatchObject({
+      name: 'vat_in_cents',
+      type: 'bigint',
+      transformer: bigintToNumber,
+    });
   });
 
   it('writes the items of an order once and never overwrites them', async () => {

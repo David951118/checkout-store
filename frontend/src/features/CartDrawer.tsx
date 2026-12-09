@@ -85,7 +85,7 @@ export function CartDrawer() {
           <dd>{formatMoney(subtotalInCents(lines), currency)}</dd>
         </div>
       </dl>
-      <p className="form__hint">The base fee and the delivery fee are added in the summary.</p>
+      <p className="form__hint">IVA (19%), the base fee and the delivery fee are added in the summary.</p>
 
       <button type="button" className="button button--primary button--block" onClick={checkout}>
         <Icon name="card" size={18} />

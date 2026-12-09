@@ -27,10 +27,15 @@ export function PaymentSummary() {
         }))}
       />
 
-      <dl className="summary">
+      <dl className="summary summary--breakdown">
         <div>
           <dt>Products</dt>
           <dd>{money(quote.amountInCents)}</dd>
+        </div>
+        <div>
+          <dt>IVA (19%)</dt>
+          {/* A quote saved before the API returned the VAT does not have it. */}
+          <dd>{money(quote.vatInCents ?? 0)}</dd>
         </div>
         <div>
           <dt>Base fee</dt>
